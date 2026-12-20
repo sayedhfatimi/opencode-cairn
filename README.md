@@ -24,6 +24,8 @@ Or add it to your `opencode.jsonc`:
       "package": "@sayedhfatimi/opencode-cairn",
       "options": {
         "approvalMode": "strict",
+        "controllerMode": "human",
+        "inheritParentContext": "readonly",
         "coldCacheMode": "advisory",
         "autoMask": true
       }
@@ -83,11 +85,12 @@ Read the full **[User Guide & Configuration Reference (docs/usage.md)](docs/usag
 
 - **`ctx.session.hook("context")`:**
   - Projects `cairn` **Zone 2 (Living Plan)** and **Zone 3 (Consolidated Survivors: Active Pins, capped Lessons, Task Stubs)** onto `event.system` for Anthropic/OpenAI (aligning with OpenCode's `cache-policy.ts` breakpoints on `system[0]` and `system[last]`), or into `event.messages[0]` on `google`/`google-vertex` (`zone23Placement: "auto"`) so Gemini's `systemInstruction` stays 100% immutable across task closes.
-  - Projects **Zone 4 (Active Working Material)** onto `event.messages`: prunes closed-task turns at atomic tool-call boundaries (zero summarization), applies deterministic Stage-1 batch observation masking to oversized older tool outputs with restorable `ArchiveRef` placeholders, and injects mid-task in-place Pins and restored archive spans without invalidating Zones 1–3.
-  - Passes through untouched with zero storage writes when no `cairn` features are active (zero-harm baseline).
-- **`ctx.session.hook("compaction")`:** Preserves `cairn`'s Living Plan, Active Pins (including in-place pins), Lessons, and Task Stubs read-only from `inspect()` if OpenCode runs compaction, and resets message cursors cleanly.
-- **`/cairn` slash command:** Human-authoritative controls (`/cairn plan`, `/cairn pin`, `/cairn unpin`, `/cairn lesson`, `/cairn close`, `/cairn abandon`, `/cairn restore`, `/cairn approve`, `/cairn reject`, `/cairn mask`, `/cairn inspect`, `/cairn mode`, `/cairn cold-cache`, `/cairn ack`, `/cairn reset`, `/cairn help`).
-- **Model-callable tools:** `cairn_inspect`, `cairn_propose_pin`, `cairn_propose_lesson`, `cairn_propose_plan_update`, and `cairn_restore` — enforcing `cairn`'s epistemic authority rule (model proposals remain `derived` until explicitly approved via `/cairn approve <id>`).
+  - **Parent → child read-only inheritance (`inheritParentContext: "readonly"`, default):** Child subagent sessions spawned by an active `cairn` parent automatically receive the parent's Zones 2–3 read-only (with zero child storage writes when idle, retained alongside child state if the child activates `cairn`) and can run read-only `cairn_restore` against ancestor `ArchiveRef`s while rejecting unrelated sessions.
+  - Projects **Zone 4 (Active Working Material)** onto `event.messages`: prunes closed-task turns at atomic tool-call boundaries (zero summarization), applies deterministic Stage-1 batch observation masking to oversized older tool outputs and synthetic `<background-result>` subagent return envelopes with restorable `ArchiveRef` placeholders (content- and epoch-verified across compaction), and injects mid-task in-place Pins and restored archive spans without invalidating Zones 1–3.
+  - Filters disallowed controller-tier tools out of `event.tools` so `"human"` mode adds **zero** extra Zone 1 tool-schema tokens, and passes through untouched with zero storage writes when no `cairn` features are active (zero-harm baseline).
+- **`ctx.session.hook("compaction")`:** Preserves `cairn`'s Living Plan, Active Pins (including in-place pins), Lessons, and Task Stubs read-only from `inspect()` if OpenCode runs compaction, and resets message cursors and mask sequence floors cleanly.
+- **`/cairn` slash command:** Human-authoritative controls (`/cairn plan`, `/cairn pin`, `/cairn unpin`, `/cairn lesson`, `/cairn close`, `/cairn abandon`, `/cairn restore`, `/cairn approve`, `/cairn reject`, `/cairn mask`, `/cairn inspect`, `/cairn mode`, `/cairn controller`, `/cairn cold-cache`, `/cairn ack`, `/cairn reset`, `/cairn help`).
+- **Model-callable tools & 3-tier `controllerMode`:** Always exposes the 5 core tools (`cairn_inspect`, `cairn_propose_pin`, `cairn_propose_lesson`, `cairn_propose_plan_update`, `cairn_restore`). Opting into `"reversible"` adds `cairn_close_task` and `cairn_abandon_task`; opting into `"autonomous"` adds `[MODEL]`-tagged `cairn_pin`, `cairn_unpin`, and `cairn_supersede_pin` with hard core protection against mutating human Pins.
 
 ## Live Verified Benchmarks (`opencode v2.6.4`)
 

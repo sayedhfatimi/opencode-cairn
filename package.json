@@ -45,7 +45,7 @@
     "check": "biome check . && bun run typecheck && bun test"
   },
   "dependencies": {
-    "@sayedhfatimi/cairn": "^0.6.0"
+    "@sayedhfatimi/cairn": "^0.7.0"
   },
   "peerDependencies": {
     "@opencode/plugin": "^2.0.0"

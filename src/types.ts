@@ -2,6 +2,7 @@ import type {
   ApprovalMode,
   BudgetConfig,
   ColdCacheMode,
+  ControllerMode,
 } from "@sayedhfatimi/cairn/core";
 
 export interface StorageLike {
@@ -14,6 +15,14 @@ export interface StorageLike {
 export interface CairnPluginOptions {
   /** Default approval mode for new sessions ("strict" | "provisional"). Defaults to "strict". */
   readonly approvalMode?: ApprovalMode;
+  /** Default controller authority mode ("human" | "reversible" | "autonomous"). Defaults to "human". */
+  readonly controllerMode?: ControllerMode;
+  /**
+   * Whether child subagent sessions automatically inherit their active parent session's
+   * Zones 2–3 read-only (and allow read-only `cairn_restore` against parent ArchiveRefs).
+   * Defaults to "readonly" (zero-harm when the parent has no active cairn state).
+   */
+  readonly inheritParentContext?: "readonly" | "off";
   /** Default cold-cache guardrail mode ("advisory" | "confirm"). Defaults to "advisory". */
   readonly coldCacheMode?: ColdCacheMode;
   /** Default context window size when model catalog metadata is unavailable. Defaults to 200_000. */
@@ -51,6 +60,12 @@ export interface OpenCodeSessionCursor {
   readonly lastObservedMessageCount: number;
   /** Monotonic turn sequence counter so TurnIds never collide after OpenCode compaction or revert. */
   readonly nextTurnSeq?: number;
+  /**
+   * Minimum turn sequence (exclusive) for `user_turn` Stage-1 masks to remain eligible
+   * for message-index projection; raised whenever OpenCode compacts or shrinks history
+   * so pre-compaction masks can never alias fresh post-compaction messages at reused indices.
+   */
+  readonly turnSeqFloor?: number;
   /**
    * Set true when /cairn close or /cairn abandon runs between LLM turns so the next
    * context hook advances activeTaskStartIndex past the closing task's final assistant reply.

@@ -125,11 +125,16 @@ describe("opencode-cairn end-to-end plugin host", () => {
 
     expect(host.commands.has("cairn")).toBe(true);
     expect([...host.tools.keys()].sort()).toEqual([
+      "cairn_abandon_task",
+      "cairn_close_task",
       "cairn_inspect",
+      "cairn_pin",
       "cairn_propose_lesson",
       "cairn_propose_pin",
       "cairn_propose_plan_update",
       "cairn_restore",
+      "cairn_supersede_pin",
+      "cairn_unpin",
     ]);
 
     const sid = "oc-e2e-1";

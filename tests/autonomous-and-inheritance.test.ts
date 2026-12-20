@@ -1,0 +1,943 @@
+import { describe, expect, test } from "bun:test";
+import type { CommandDefinition } from "@opencode/plugin/promise/command";
+import type { Context } from "@opencode/plugin/promise/plugin";
+import type {
+  SessionContext,
+  SessionRequestMessage,
+} from "@opencode/plugin/promise/session";
+import type {
+  ToolContext,
+  Info as ToolInfo,
+} from "@opencode/plugin/promise/tool";
+import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
+import { createCairnPlugin } from "../src/plugin.js";
+import { classifyOpenCodeSyntheticTurn } from "../src/projector.js";
+import type { CairnPluginOptions } from "../src/types.js";
+
+function createFakeHost(params?: {
+  readonly parents?: ReadonlyMap<string, string | undefined>;
+  readonly sessionGet?: (input: {
+    readonly sessionID: string;
+  }) => Promise<{ readonly id: string; readonly parentID?: string }>;
+}) {
+  const storage = new Map<string, unknown>();
+  const commands = new Map<string, CommandDefinition>();
+  const tools = new Map<string, ToolInfo>();
+  const synthetics: Array<{ sessionID: string; text: string }> = [];
+  let contextHook:
+    | ((event: SessionContext) => Promise<void> | void)
+    | undefined;
+  let compactionHook:
+    | ((event: {
+        sessionID: string;
+        system: SessionContext["system"];
+      }) => Promise<void> | void)
+    | undefined;
+
+  const ctx = {
+    options: {},
+    storage: {
+      get: async (k: string) => storage.get(k),
+      set: async (k: string, v: unknown) => {
+        storage.set(k, structuredClone(v));
+      },
+      remove: async (k: string) => {
+        storage.delete(k);
+      },
+      scan: async () => ({ entries: [] }),
+    },
+    command: {
+      transform: async (
+        fn: (editor: { add(def: CommandDefinition): void }) => void,
+      ) => {
+        fn({
+          add: (def) => {
+            commands.set(def.name, def);
+          },
+        });
+        return { dispose: async () => commands.clear() };
+      },
+    },
+    tool: {
+      transform: async (
+        fn: (editor: { add(tool: ToolInfo): void }) => void,
+      ) => {
+        fn({
+          add: (tool) => {
+            tools.set(tool.name, tool);
+          },
+        });
+        return { dispose: async () => tools.clear() };
+      },
+    },
+    session: {
+      get: async (input: { readonly sessionID: string }) => {
+        if (params?.sessionGet !== undefined) {
+          return params.sessionGet(input);
+        }
+        const parentID = params?.parents?.get(input.sessionID);
+        return parentID !== undefined
+          ? { id: input.sessionID, parentID }
+          : { id: input.sessionID };
+      },
+      synthetic: async (input: { sessionID: string; text: string }) => {
+        synthetics.push(input);
+      },
+      hook: async (
+        name: string,
+        fn: (event: never) => Promise<void> | void,
+      ) => {
+        if (name === "context") contextHook = fn as typeof contextHook;
+        if (name === "compaction") compactionHook = fn as typeof compactionHook;
+        return {
+          dispose: async () => {
+            if (name === "context") contextHook = undefined;
+            if (name === "compaction") compactionHook = undefined;
+          },
+        };
+      },
+    },
+  } as unknown as Context;
+
+  function makeEventTools(): SessionContext["tools"] {
+    const map: SessionContext["tools"] = {
+      read: { description: "read", input: { type: "object" } },
+    };
+    for (const [name, info] of tools.entries()) {
+      map[name] = { description: info.description, input: info.input as never };
+    }
+    return map;
+  }
+
+  function makeContextEvent(
+    sessionID: string,
+    messages: SessionRequestMessage[],
+    providerID = "anthropic",
+    modelId = "claude-sonnet-5-5",
+  ): SessionContext {
+    return {
+      sessionID,
+      model: { providerID, id: modelId },
+      system: [{ type: "text", text: "OpenCode base system prompt" }],
+      messages,
+      tools: makeEventTools(),
+      options: {},
+    } as unknown as SessionContext;
+  }
+
+  const toolCtx = (sessionID: string): ToolContext =>
+    ({ sessionID }) as unknown as ToolContext;
+
+  return {
+    ctx,
+    storage,
+    commands,
+    tools,
+    synthetics,
+    makeContextEvent,
+    toolCtx,
+    runContext: async (event: SessionContext) => {
+      if (!contextHook) throw new Error("context hook not registered");
+      await contextHook(event);
+    },
+    runCompaction: async (sessionID: string) => {
+      if (!compactionHook) throw new Error("compaction hook not registered");
+      const event = {
+        sessionID,
+        system: [
+          { type: "text" as const, text: "OpenCode base system prompt" },
+        ],
+      };
+      await compactionHook(event);
+      return event;
+    },
+    runCommand: async (sessionID: string, text: string) => {
+      const cmd = commands.get("cairn");
+      if (!cmd) throw new Error("cairn command missing");
+      await cmd.execute({
+        sessionID,
+        prompt: { text },
+      } as never);
+      return synthetics[synthetics.length - 1]?.text ?? "";
+    },
+    runTool: async (
+      sessionID: string,
+      name: string,
+      input: Record<string, unknown>,
+    ) => {
+      const tool = tools.get(name);
+      if (!tool) throw new Error(`tool ${name} missing`);
+      const res = await tool.execute(input as never, toolCtx(sessionID));
+      return typeof res === "string"
+        ? res
+        : ((res as { content?: string }).content ?? "");
+    },
+  };
+}
+
+describe("opencode-cairn v0.5.0 autonomous controller, inheritance & background-result masking", () => {
+  test("controllerMode tiers filter event.tools in Zone 1 and enforce human-pin protection", async () => {
+    const clock = new ManualClock(1_000_000);
+    const host = createFakeHost();
+    const plugin = createCairnPlugin({ clock });
+    const dispose = await plugin.setup(host.ctx);
+
+    try {
+      // 1. Default "human" mode: strips all 5 controller tools from event.tools on idle sessions!
+      const idleEvent = host.makeContextEvent("s-ctrl", [
+        { role: "user", content: [{ type: "text", text: "hello" }] },
+      ]);
+      await host.runContext(idleEvent);
+      expect(host.storage.size).toBe(0); // zero storage writes!
+      expect(Object.keys(idleEvent.tools)).toContain("read");
+      expect(Object.keys(idleEvent.tools)).toContain("cairn_inspect");
+      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_close_task");
+      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_abandon_task");
+      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_pin");
+      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_unpin");
+      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_supersede_pin");
+
+      const humanCloseErr = await host.runTool("s-ctrl", "cairn_close_task", {
+        stubLine: "blocked",
+      });
+      expect(humanCloseErr).toContain('controllerMode "human"');
+
+      // 2. Switch to "reversible": exposes ONLY cairn_close_task & cairn_abandon_task
+      const revOut = await host.runCommand("s-ctrl", "controller reversible");
+      expect(revOut).toContain('"reversible"');
+      const revEvent = host.makeContextEvent("s-ctrl", [
+        { role: "user", content: [{ type: "text", text: "work" }] },
+      ]);
+      await host.runContext(revEvent);
+      expect(Object.keys(revEvent.tools)).toContain("cairn_close_task");
+      expect(Object.keys(revEvent.tools)).toContain("cairn_abandon_task");
+      expect(Object.keys(revEvent.tools)).not.toContain("cairn_pin");
+      expect(Object.keys(revEvent.tools)).not.toContain("cairn_unpin");
+      expect(Object.keys(revEvent.tools)).not.toContain("cairn_supersede_pin");
+
+      const pinInRevErr = await host.runTool("s-ctrl", "cairn_pin", {
+        content: "nope",
+      });
+      expect(pinInRevErr).toContain('controllerMode "autonomous"');
+
+      // 3. Switch to "autonomous": exposes all 5, protects human pins, allows MODEL pins
+      await host.runCommand("s-ctrl", "controller autonomous");
+      const autoEvent = host.makeContextEvent("s-ctrl", [
+        { role: "user", content: [{ type: "text", text: "work 2" }] },
+      ]);
+      await host.runContext(autoEvent);
+      expect(Object.keys(autoEvent.tools)).toContain("cairn_pin");
+      expect(Object.keys(autoEvent.tools)).toContain("cairn_unpin");
+      expect(Object.keys(autoEvent.tools)).toContain("cairn_supersede_pin");
+
+      // Human pin
+      const humanPinOut = await host.runCommand(
+        "s-ctrl",
+        "pin Human invariant: never mutate billing ledger",
+      );
+      const humanPinId = humanPinOut.match(/pin[_-][a-z0-9_-]+/i)?.[0] ?? "";
+      expect(humanPinId).not.toBe("");
+
+      // Model pin
+      const modelPinOut = await host.runTool("s-ctrl", "cairn_pin", {
+        content: "MODEL finding: auth.ts uses HS256",
+      });
+      const modelPinId = modelPinOut.match(/pin[_-][a-z0-9_-]+/i)?.[0] ?? "";
+      expect(modelPinId).not.toBe("");
+
+      // Model cannot unpin or supersede human pin
+      const unpinHumanOut = await host.runTool("s-ctrl", "cairn_unpin", {
+        pinId: humanPinId,
+      });
+      expect(unpinHumanOut).toContain("Error:");
+      const supHumanOut = await host.runTool("s-ctrl", "cairn_supersede_pin", {
+        oldPinId: humanPinId,
+        content: "overwrite",
+      });
+      expect(supHumanOut).toContain("Error:");
+
+      // Model CAN supersede & unpin its own MODEL pin
+      const supModelOut = await host.runTool("s-ctrl", "cairn_supersede_pin", {
+        oldPinId: modelPinId,
+        content: "MODEL finding updated: auth.ts uses RS256",
+      });
+      expect(supModelOut).toContain("Superseded [MODEL] Pin");
+      const newModelPinId =
+        supModelOut.match(/with (pin[_-][a-z0-9_-]+)/i)?.[1] ?? "";
+      expect(newModelPinId).not.toBe("");
+
+      const inspectOut = await host.runTool("s-ctrl", "cairn_inspect", {});
+      expect(inspectOut).toContain("controller=autonomous");
+      expect(inspectOut).toContain(`${newModelPinId} [MODEL]`);
+      expect(inspectOut).toContain(`${humanPinId}: Human invariant`);
+    } finally {
+      await dispose?.();
+    }
+  });
+
+  test("autonomous mid-turn cairn_close_task archives first-action turns, guards Anthropic assistant-first, and preserves fresh Task 2 prompt", async () => {
+    const clock = new ManualClock(2_000_000);
+    const host = createFakeHost();
+    const plugin = createCairnPlugin({
+      clock,
+      optionsOverride: { controllerMode: "autonomous" },
+    });
+    const dispose = await plugin.setup(host.ctx);
+
+    try {
+      // --- Case A: End-of-task tool loop (cairn has NO active storage yet!) ---
+      const preCloseMsgs: SessionRequestMessage[] = [
+        { role: "user", content: [{ type: "text", text: "Audit auth.ts" }] },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              id: "tc-read-1",
+              name: "read",
+              input: { path: "auth.ts" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-read-1",
+              name: "read",
+              result: { type: "text", value: "export const JWT_EXP = 600;" },
+            },
+          ],
+        },
+      ] as unknown as SessionRequestMessage[];
+
+      // Context hook observes messages in memory (still zero storage writes!)
+      await host.runContext(host.makeContextEvent("s-auto", preCloseMsgs));
+      expect(host.storage.size).toBe(0);
+
+      // Model invokes cairn_pin + cairn_close_task mid-turn!
+      await host.runTool("s-auto", "cairn_pin", {
+        content: "auth.ts JWT_EXP=600",
+      });
+      const closeOut = await host.runTool("s-auto", "cairn_close_task", {
+        stubLine: "Audited auth.ts: JWT_EXP=600",
+      });
+      expect(closeOut).toContain("promoted 1 pin(s)");
+      expect(closeOut).toContain("pruned 3 message(s)");
+      const ref = closeOut.match(/cairn:\/\/[^\s,)]+/)?.[0] ?? "";
+      expect(ref).not.toBe("");
+
+      // Next context hook receives [..., A_call(cairn_close_task), T_result(cairn_close_task)]
+      const postCloseMsgs: SessionRequestMessage[] = [
+        ...preCloseMsgs,
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              id: "tc-close-1",
+              name: "cairn_close_task",
+              input: { stubLine: "Audited auth.ts: JWT_EXP=600" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-close-1",
+              name: "cairn_close_task",
+              result: { type: "text", value: closeOut },
+            },
+          ],
+        },
+      ] as unknown as SessionRequestMessage[];
+
+      const postEvent = host.makeContextEvent("s-auto", postCloseMsgs);
+      await host.runContext(postEvent);
+
+      // Anthropic assistant-first guard: messages[0] is synthetic user boundary, followed by [A_call, T_result]
+      expect(postEvent.messages.length).toBe(3);
+      expect(postEvent.messages[0]?.role).toBe("user");
+      expect(postEvent.messages[1]?.role).toBe("assistant");
+      expect(postEvent.messages[2]?.role).toBe("tool");
+      // Zone 3 in event.system has promoted MODEL pin + stub!
+      const sysText = postEvent.system.map((p) => p.text).join("\n");
+      expect(sysText).toContain("auth.ts JWT_EXP=600");
+      expect(sysText).toContain("MODEL");
+      expect(sysText).toContain("Audited auth.ts: JWT_EXP=600");
+
+      // Archived Task 1 is losslessly restorable!
+      const restored = await host.runTool("s-auto", "cairn_restore", {
+        archiveRef: ref,
+        query: "JWT_EXP",
+      });
+      expect(restored).toContain("export const JWT_EXP = 600;");
+
+      // --- Case B: Model finishes reply, user sends fresh Task 2 prompt, model immediately calls cairn_close_task ---
+      const task2PromptMsgs: SessionRequestMessage[] = [
+        ...postCloseMsgs,
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Finished auth.ts audit." }],
+        },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Now audit billing.ts for retry bugs!" },
+          ],
+        },
+      ] as unknown as SessionRequestMessage[];
+      await host.runContext(host.makeContextEvent("s-auto", task2PromptMsgs));
+
+      const close2Out = await host.runTool("s-auto", "cairn_close_task", {
+        stubLine: "Closed wrap-up before billing.ts",
+      });
+      const afterClose2Msgs: SessionRequestMessage[] = [
+        ...task2PromptMsgs,
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              id: "tc-close-2",
+              name: "cairn_close_task",
+              input: { stubLine: "Closed wrap-up before billing.ts" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-close-2",
+              name: "cairn_close_task",
+              result: { type: "text", value: close2Out },
+            },
+          ],
+        },
+      ] as unknown as SessionRequestMessage[];
+      const afterClose2Event = host.makeContextEvent("s-auto", afterClose2Msgs);
+      await host.runContext(afterClose2Event);
+
+      // Fresh user prompt "Now audit billing.ts for retry bugs!" MUST survive!
+      expect(afterClose2Event.messages.length).toBe(3);
+      expect(afterClose2Event.messages[0]?.role).toBe("user");
+      expect(JSON.stringify(afterClose2Event.messages[0])).toContain(
+        "Now audit billing.ts for retry bugs!",
+      );
+      expect(afterClose2Event.messages[1]?.role).toBe("assistant");
+      expect(afterClose2Event.messages[2]?.role).toBe("tool");
+    } finally {
+      await dispose?.();
+    }
+  });
+
+  test("parent -> child read-only Zone 2-3 inheritance, cross-session cairn_restore, security boundary, cycle guard, and opt-out", async () => {
+    const clock = new ManualClock(3_000_000);
+    const parents = new Map<string, string | undefined>([
+      ["child-1", "parent-1"],
+      ["grandchild-1", "child-1"],
+      ["child-of-idle", "idle-parent"],
+      ["cycle-a", "cycle-b"],
+      ["cycle-b", "cycle-a"],
+    ]);
+    const host = createFakeHost({ parents });
+    const plugin = createCairnPlugin({ clock });
+    const dispose = await plugin.setup(host.ctx);
+
+    try {
+      // 1. Zero-harm when parent is idle
+      const idleChildEvent = host.makeContextEvent("child-of-idle", [
+        { role: "user", content: [{ type: "text", text: "subtask" }] },
+      ]);
+      await host.runContext(idleChildEvent);
+      expect(idleChildEvent.system.length).toBe(1);
+      expect(host.storage.size).toBe(0);
+
+      // 2. Cycle-safety: cycle-a -> cycle-b -> cycle-a terminates cleanly
+      const cycleEvent = host.makeContextEvent("cycle-a", [
+        { role: "user", content: [{ type: "text", text: "loop?" }] },
+      ]);
+      await host.runContext(cycleEvent);
+      expect(cycleEvent.system.length).toBe(1);
+
+      // 3. Populate parent-1 with Plan, consolidated Pin, active mid-task Pin, and archived Task Stub
+      await host.runCommand(
+        "parent-1",
+        "plan Ship v2 payments API with idempotency keys",
+      );
+      await host.runCommand(
+        "parent-1",
+        "pin Idempotency-Key header is mandatory on POST /charges",
+      );
+      await host.runContext(
+        host.makeContextEvent("parent-1", [
+          {
+            role: "user",
+            content: [{ type: "text", text: "Check STRIPE_API_VERSION" }],
+          },
+          {
+            role: "assistant",
+            content: [
+              { type: "text", text: "STRIPE_API_VERSION is 2026-08-01" },
+            ],
+          },
+        ]),
+      );
+      const parentClose = await host.runCommand(
+        "parent-1",
+        "close Audited Stripe config: STRIPE_API_VERSION=2026-08-01",
+      );
+      const parentArchiveRef =
+        parentClose.match(/cairn:\/\/[^\s,)]+/)?.[0] ?? "";
+      expect(parentArchiveRef).not.toBe("");
+      // Also add an active mid-task in-place pin on parent-1
+      await host.runCommand("parent-1", "pin In-place parent note: retry=3");
+
+      const storageKeysBeforeChild = new Set(host.storage.keys());
+
+      // 4. Child & grandchild inherit parent Zones 2-3 read-only with ZERO child storage writes!
+      const childEvent = host.makeContextEvent("child-1", [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Implement webhook verifier" }],
+        },
+      ]);
+      await host.runContext(childEvent);
+      expect(new Set(host.storage.keys())).toEqual(storageKeysBeforeChild);
+      const childSys = childEvent.system.map((p) => p.text).join("\n");
+      expect(childSys).toContain(
+        "inherited read-only from parent session parent-1",
+      );
+      expect(childSys).toContain("Ship v2 payments API");
+      expect(childSys).toContain("Idempotency-Key header is mandatory");
+      expect(childSys).toContain("In-place parent note: retry=3");
+      expect(childSys).toContain(parentArchiveRef);
+
+      // Gemini child keeps event.system immutable and puts inherited context in leading message
+      const geminiChildEvent = host.makeContextEvent(
+        "grandchild-1",
+        [{ role: "user", content: [{ type: "text", text: "Verify schema" }] }],
+        "google",
+        "gemini-3-flash",
+      );
+      await host.runContext(geminiChildEvent);
+      expect(geminiChildEvent.system.length).toBe(1);
+      expect(JSON.stringify(geminiChildEvent.messages[0])).toContain(
+        "Ship v2 payments API",
+      );
+
+      // Child cairn_inspect surfaces inherited parent context
+      const childInspect = await host.runTool("child-1", "cairn_inspect", {});
+      expect(childInspect).toContain(
+        'inheriting read-only Zones 2–3 from parent session "parent-1"',
+      );
+      expect(childInspect).toContain(parentArchiveRef);
+
+      // Child CAN read-only restore parent's ArchiveRef!
+      const childRestore = await host.runTool("child-1", "cairn_restore", {
+        archiveRef: parentArchiveRef,
+        query: "STRIPE_API_VERSION",
+      });
+      expect(childRestore).toContain("STRIPE_API_VERSION is 2026-08-01");
+      expect(new Set(host.storage.keys())).toEqual(storageKeysBeforeChild);
+
+      // Unrelated session CANNOT read parent-1's ArchiveRef (security boundary!)
+      const strangerRestore = await host.runTool(
+        "stranger-9",
+        "cairn_restore",
+        {
+          archiveRef: parentArchiveRef,
+        },
+      );
+      expect(strangerRestore).toContain("Error:");
+      expect(strangerRestore).toContain("does not belong");
+    } finally {
+      await dispose?.();
+    }
+
+    // 5. inheritParentContext: "off" disables inheritance & cross-session restore
+    const hostOff = createFakeHost({ parents });
+    const optsOff: CairnPluginOptions = { inheritParentContext: "off" };
+    const pluginOff = createCairnPlugin({ clock, optionsOverride: optsOff });
+    const disposeOff = await pluginOff.setup(hostOff.ctx);
+    try {
+      await hostOff.runCommand("parent-1", "plan Secret parent plan");
+      const childOffEvent = hostOff.makeContextEvent("child-1", [
+        { role: "user", content: [{ type: "text", text: "work" }] },
+      ]);
+      await hostOff.runContext(childOffEvent);
+      expect(childOffEvent.system.length).toBe(1);
+      expect(childOffEvent.system[0]?.text).not.toContain("Secret parent plan");
+    } finally {
+      await disposeOff?.();
+    }
+  });
+
+  test("Stage-1 masks oversized stale OpenCode <background-result> turns while preserving human turns and lossless restore", async () => {
+    // Classifier sanity check
+    expect(
+      classifyOpenCodeSyntheticTurn({
+        kind: "user_turn",
+        turnId: "t1" as never,
+        content: [
+          {
+            kind: "text",
+            text: "<background-result id='bg-1'>Huge subagent dump</background-result>",
+          },
+        ],
+        timestamp: 1,
+      }),
+    ).toEqual({ label: "background-result" });
+    expect(
+      classifyOpenCodeSyntheticTurn({
+        kind: "user_turn",
+        turnId: "t2" as never,
+        content: [
+          {
+            kind: "text",
+            text: "Please check <background-result> handling in src/projector.ts",
+          },
+        ],
+        timestamp: 2,
+      }),
+    ).toBeNull();
+
+    const clock = new ManualClock(4_000_000);
+    const host = createFakeHost();
+    const plugin = createCairnPlugin({
+      clock,
+      optionsOverride: {
+        budget: {
+          compactionThreshold: 300,
+          maskRecencyTurns: 2,
+        },
+      },
+    });
+    const dispose = await plugin.setup(host.ctx);
+
+    try {
+      await host.runCommand("s-bg", "plan Multi-subagent sweep");
+      const hugeSubagentPayload = `<background-result task="sweep-1">\nUNIQUE_FINDING_LINE_7742\n${"subagent-output-row ".repeat(1200)}\n</background-result>`;
+      const hugeHumanPrompt = `Human spec details (MUST NOT BE MASKED): ${"human-requirement ".repeat(600)}`;
+
+      const messages: SessionRequestMessage[] = [
+        { role: "user", content: [{ type: "text", text: hugeHumanPrompt }] },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Started sweep" }],
+        },
+        {
+          role: "user",
+          content: [{ type: "text", text: hugeSubagentPayload }],
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Reviewed sweep 1" }],
+        },
+        { role: "user", content: [{ type: "text", text: "Check step 2" }] },
+        { role: "assistant", content: [{ type: "text", text: "Step 2 done" }] },
+        { role: "user", content: [{ type: "text", text: "Final summary?" }] },
+      ] as unknown as SessionRequestMessage[];
+
+      // Use OpenAI gpt-5.4 (low cache write:read ratio so Stage-1 amortizes cleanly)
+      const event = host.makeContextEvent(
+        "s-bg",
+        messages,
+        "openai",
+        "gpt-5.4",
+      );
+      await host.runContext(event);
+
+      // Human user message at index 0 MUST remain verbatim
+      expect(JSON.stringify(event.messages[0])).toContain(
+        "Human spec details (MUST NOT BE MASKED)",
+      );
+      // Stale <background-result> at index 2 MUST be masked with ArchiveRef placeholder!
+      const maskedBgText = JSON.stringify(event.messages[2]);
+      expect(maskedBgText).toContain("[Masked background-result");
+      expect(maskedBgText).toContain("cairn://s-bg/");
+      expect(maskedBgText).not.toContain("UNIQUE_FINDING_LINE_7742");
+
+      // Extract the ArchiveRef from the mask placeholder and restore losslessly!
+      const bgRef = maskedBgText.match(/cairn:\/\/[^\s"'\\\]})]+/)?.[0] ?? "";
+      expect(bgRef).not.toBe("");
+      const restored = await host.runTool("s-bg", "cairn_restore", {
+        archiveRef: bgRef,
+        query: "UNIQUE_FINDING_LINE_7742",
+      });
+      expect(restored).toContain("UNIQUE_FINDING_LINE_7742");
+    } finally {
+      await dispose?.();
+    }
+  });
+
+  test("regression H2 + M3: post-compaction <background-result> at reused index is never masked with stale ArchiveRef, and quoted human text is never masked", async () => {
+    // M3: Human message starting with a quoted <background-result> tag plus extra human prose MUST NOT be classified
+    expect(
+      classifyOpenCodeSyntheticTurn({
+        kind: "user_turn",
+        turnId: "t-quoted" as never,
+        content: [
+          {
+            kind: "text",
+            text: "<background-result id='1'>sample</background-result>\nWhy did the plugin emit this block?",
+          },
+        ],
+        timestamp: 1,
+      }),
+    ).toBeNull();
+    // Unclosed <background-result> tag MUST NOT be classified
+    expect(
+      classifyOpenCodeSyntheticTurn({
+        kind: "user_turn",
+        turnId: "t-unclosed" as never,
+        content: [
+          {
+            kind: "text",
+            text: "<background-result>broken snippet pasted by user",
+          },
+        ],
+        timestamp: 2,
+      }),
+    ).toBeNull();
+
+    // H2: Pre-compaction mask at index 2 must NEVER mask a fresh post-compaction <background-result> at index 2
+    const clock = new ManualClock(5_000_000);
+    const host = createFakeHost();
+    const plugin = createCairnPlugin({
+      clock,
+      optionsOverride: {
+        budget: {
+          compactionThreshold: 300,
+          maskRecencyTurns: 2,
+        },
+      },
+    });
+    const dispose = await plugin.setup(host.ctx);
+
+    try {
+      await host.runCommand("s-comp", "plan Compaction mask safety");
+      const oldBg = `<background-result task="old-1">\nOLD_SECRET_1111\n${"old-row ".repeat(1200)}\n</background-result>`;
+      const preCompMsgs: SessionRequestMessage[] = [
+        { role: "user", content: [{ type: "text", text: "Start work" }] },
+        { role: "assistant", content: [{ type: "text", text: "Started" }] },
+        { role: "user", content: [{ type: "text", text: oldBg }] },
+        { role: "assistant", content: [{ type: "text", text: "Ack old" }] },
+        { role: "user", content: [{ type: "text", text: "Step 2" }] },
+        { role: "assistant", content: [{ type: "text", text: "Done 2" }] },
+        { role: "user", content: [{ type: "text", text: "Step 3" }] },
+      ] as unknown as SessionRequestMessage[];
+
+      const ev1 = host.makeContextEvent(
+        "s-comp",
+        preCompMsgs,
+        "openai",
+        "gpt-5.4",
+      );
+      await host.runContext(ev1);
+      expect(JSON.stringify(ev1.messages[2])).toContain(
+        "[Masked background-result",
+      );
+
+      // OpenCode compacts history -> cursor resets & turnSeqFloor advances!
+      await host.runCompaction("s-comp");
+
+      // Brand-new post-compaction <background-result> lands at reused index 2!
+      const freshBg = `<background-result task="fresh-2">\nFRESH_FINDING_9999\n</background-result>`;
+      const postCompMsgs: SessionRequestMessage[] = [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Compaction summary" }],
+        },
+        { role: "assistant", content: [{ type: "text", text: "Continuing" }] },
+        { role: "user", content: [{ type: "text", text: freshBg }] },
+      ] as unknown as SessionRequestMessage[];
+
+      const ev2 = host.makeContextEvent(
+        "s-comp",
+        postCompMsgs,
+        "openai",
+        "gpt-5.4",
+      );
+      await host.runContext(ev2);
+      // Fresh background-result MUST remain verbatim (never masked with stale pre-compaction ArchiveRef!)
+      expect(JSON.stringify(ev2.messages[2])).toContain("FRESH_FINDING_9999");
+      expect(JSON.stringify(ev2.messages[2])).not.toContain(
+        "[Masked background-result",
+      );
+    } finally {
+      await dispose?.();
+    }
+  });
+
+  test("regression M1 + L1: trailing <background-result> archives & prunes on autonomous close, and leading OpenCode control marker still gets Anthropic user boundary", async () => {
+    const clock = new ManualClock(6_000_000);
+    const host = createFakeHost();
+    const plugin = createCairnPlugin({
+      clock,
+      optionsOverride: { controllerMode: "autonomous" },
+    });
+    const dispose = await plugin.setup(host.ctx);
+
+    try {
+      const bgPayload = `<background-result task="audit-1">AUDIT_TOKEN_8821</background-result>`;
+      const preCloseMsgs: SessionRequestMessage[] = [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Run background audit" }],
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Launched subagent" }],
+        },
+        { role: "user", content: [{ type: "text", text: bgPayload }] },
+      ] as unknown as SessionRequestMessage[];
+
+      await host.runContext(host.makeContextEvent("s-bg-close", preCloseMsgs));
+      const closeOut = await host.runTool("s-bg-close", "cairn_close_task", {
+        stubLine: "Completed background audit",
+      });
+      // Trailing <background-result> MUST be archived & pruned (3 msgs pruned, NOT 2!)
+      expect(closeOut).toContain("pruned 3 message(s)");
+      const ref = closeOut.match(/cairn:\/\/[^\s,)]+/)?.[0] ?? "";
+      const restored = await host.runTool("s-bg-close", "cairn_restore", {
+        archiveRef: ref,
+        query: "AUDIT_TOKEN_8821",
+      });
+      expect(restored).toContain("AUDIT_TOKEN_8821");
+
+      // L1: When a leading OpenCode system control marker precedes A_call(cairn_close_task),
+      // the Anthropic user boundary is still inserted before the assistant message!
+      const postCloseMsgs: SessionRequestMessage[] = [
+        ...preCloseMsgs,
+        { role: "system", content: [{ type: "effort", value: "high" }] },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              id: "tc-bg-close",
+              name: "cairn_close_task",
+              input: { stubLine: "Completed background audit" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-bg-close",
+              name: "cairn_close_task",
+              result: { type: "text", value: closeOut },
+            },
+          ],
+        },
+      ] as unknown as SessionRequestMessage[];
+
+      const postEvent = host.makeContextEvent("s-bg-close", postCloseMsgs);
+      await host.runContext(postEvent);
+      expect(postEvent.messages.map((m) => m.role)).toEqual([
+        "system",
+        "user",
+        "assistant",
+        "tool",
+      ]);
+      expect(JSON.stringify(postEvent.messages[1])).toContain("Task boundary");
+    } finally {
+      await dispose?.();
+    }
+  });
+
+  test("regression M2 + L2 + L3: active child retains inherited parent Zones 2-3 & /cairn inspect, and transient session.get failures recover", async () => {
+    const clock = new ManualClock(7_000_000);
+    let failOnce = true;
+    const host = createFakeHost({
+      sessionGet: async ({ sessionID }) => {
+        if (sessionID === "child-active" && failOnce) {
+          failOnce = false;
+          throw new Error("transient storage hiccup");
+        }
+        return sessionID === "child-active"
+          ? { id: sessionID, parentID: "parent-root" }
+          : { id: sessionID };
+      },
+    });
+    const plugin = createCairnPlugin({
+      clock,
+      optionsOverride: { controllerMode: "autonomous" },
+    });
+    const dispose = await plugin.setup(host.ctx);
+
+    try {
+      await host.runCommand(
+        "parent-root",
+        "plan Parent invariant: keep API v2 stable",
+      );
+      await host.runCommand(
+        "parent-root",
+        "pin Parent pin: strict UTC timestamps",
+      );
+
+      // L2: First lookup throws transiently -> fails open without poisoning parentIdCache!
+      const evFail = host.makeContextEvent("child-active", [
+        { role: "user", content: [{ type: "text", text: "First turn" }] },
+      ]);
+      await host.runContext(evFail);
+      expect(evFail.system.length).toBe(1);
+
+      // Second lookup succeeds and inherits parent Zones 2-3!
+      const evRecover = host.makeContextEvent("child-active", [
+        { role: "user", content: [{ type: "text", text: "Second turn" }] },
+      ]);
+      await host.runContext(evRecover);
+      expect(evRecover.system.map((p) => p.text).join("\n")).toContain(
+        "Parent invariant: keep API v2 stable",
+      );
+
+      // L3: /cairn inspect command on inactive child also shows inherited parent context
+      const cmdInspectIdle = await host.runCommand("child-active", "inspect");
+      expect(cmdInspectIdle).toContain('from parent session "parent-root"');
+      expect(cmdInspectIdle).toContain("Parent pin: strict UTC timestamps");
+
+      // M2: Child activates its own cairn state (e.g. cairn_pin) -> MUST keep BOTH inherited parent AND own state!
+      await host.runTool("child-active", "cairn_pin", {
+        content: "Child local finding: cache TTL 60s",
+      });
+      const evActiveChild = host.makeContextEvent("child-active", [
+        { role: "user", content: [{ type: "text", text: "Third turn" }] },
+      ]);
+      await host.runContext(evActiveChild);
+      const activeSys = evActiveChild.system.map((p) => p.text).join("\n");
+      expect(activeSys).toContain("Parent invariant: keep API v2 stable");
+      expect(activeSys).toContain("Parent pin: strict UTC timestamps");
+      expect(JSON.stringify(evActiveChild.messages)).toContain(
+        "Child local finding: cache TTL 60s",
+      );
+
+      // Both cairn_inspect tool and /cairn inspect command still show inherited parent context alongside own state
+      const toolInspectActive = await host.runTool(
+        "child-active",
+        "cairn_inspect",
+        {},
+      );
+      expect(toolInspectActive).toContain("Child local finding: cache TTL 60s");
+      expect(toolInspectActive).toContain(
+        'Inherited Parent Context (read-only from "parent-root")',
+      );
+      expect(toolInspectActive).toContain("Parent pin: strict UTC timestamps");
+
+      const cmdInspectActive = await host.runCommand("child-active", "");
+      expect(cmdInspectActive).toContain(
+        'Inherited Parent Context (read-only from "parent-root")',
+      );
+    } finally {
+      await dispose?.();
+    }
+  });
+});

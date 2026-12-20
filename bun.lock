@@ -5,7 +5,7 @@
     "": {
       "name": "@sayedhfatimi/opencode-cairn",
       "dependencies": {
-        "@sayedhfatimi/cairn": "^0.6.0",
+        "@sayedhfatimi/cairn": "^0.7.0",
       },
       "devDependencies": {
         "@biomejs/biome": "^2.3.11",
@@ -154,7 +154,7 @@
 
     "@redis/time-series": ["@redis/time-series@6.4.0", "", { "peerDependencies": { "@redis/client": "^6.4.0" } }, "sha512-5QpeIlX/r0h0//JfJ8h4/Il9i0SGHhnOkdcocOhFDp0pb8VgVCEkxeCkUx8IR3g3rlq+uiPIf4NCueveHS9Vbw=="],
 
-    "@sayedhfatimi/cairn": ["@sayedhfatimi/cairn@0.6.0", "", {}, "sha512-gOj5q5joVqktXVB/IiqMXlvCj/qSuDd0k9FI1UU62C13+XFyYRWXd8f3dlfpWqQgPfOp55mFn5N++n7Z/65IEQ=="],
+    "@sayedhfatimi/cairn": ["@sayedhfatimi/cairn@0.7.0", "", {}, "sha512-kvUhyt0n0ffN3o7Kc9PgwHudgsVJSQt4HTpE41FjsMLrZ0ID6WIC/SJR7odGQRcje8T1ZhFWEtBframroawIJA=="],
 
     "@sigstore/bundle": ["@sigstore/bundle@4.0.0", "", { "dependencies": { "@sigstore/protobuf-specs": "^0.5.0" } }, "sha512-NwCl5Y0V6Di0NexvkTqdoVfmjTaQwoLM236r89KEojGmq/jMls8S+zb7yOwAPdXvbwfKDlP+lmXgAL4vKSQT+A=="],
 

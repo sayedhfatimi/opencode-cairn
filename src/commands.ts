@@ -4,8 +4,10 @@ import {
   asPinId,
   asProposalId,
   type ColdCacheMode,
+  type ControllerMode,
   parseArchiveRef,
 } from "@sayedhfatimi/cairn/core";
+import { classifyOpenCodeSyntheticTurn } from "./projector.js";
 import {
   type CairnSessionManager,
   formatInspection,
@@ -25,6 +27,7 @@ const HELP_TEXT = [
   "  /cairn reject <proposalId>         Reject a pending model proposal",
   "  /cairn mask                        Run Stage-1 deterministic batch masking on older tool outputs",
   "  /cairn mode <strict|provisional>   Set epistemic approval mode",
+  "  /cairn controller <human|reversible|autonomous> Set controller authority mode",
   "  /cairn cold-cache <advisory|confirm> Set cold-cache resume guardrail mode",
   "  /cairn ack                         Acknowledge a cold-cache confirmation guardrail",
   "  /cairn reset                       Clear cairn state for this OpenCode session",
@@ -37,10 +40,13 @@ export async function executeCairnCommand(
 ): Promise<string> {
   const trimmed = rawArgs.trim();
   if (trimmed.length === 0) {
-    return manager.runExclusive(sessionID, async () => {
-      const { snapshot, cursor } = await manager.inspect(sessionID);
-      return `${formatInspection(snapshot, cursor, { cacheTTLMs: manager.getDefaultCacheTTLMs() })}\n\nRun "/cairn help" for all subcommands.`;
-    });
+    const { snapshot, cursor, inheritedFrom, parentSnapshot } =
+      await manager.inspectWithInheritance(sessionID);
+    return `${formatInspection(snapshot, cursor, {
+      cacheTTLMs: manager.getDefaultCacheTTLMs(),
+      inheritedFrom,
+      parentSnapshot,
+    })}\n\nRun "/cairn help" for all subcommands.`;
   }
 
   const match = trimmed.match(/^(\S+)(?:\s+([\s\S]*))?$/);
@@ -52,11 +58,12 @@ export async function executeCairnCommand(
   }
 
   if (sub === "inspect" || sub === "status") {
-    return manager.runExclusive(sessionID, async () => {
-      const { snapshot, cursor } = await manager.inspect(sessionID);
-      return formatInspection(snapshot, cursor, {
-        cacheTTLMs: manager.getDefaultCacheTTLMs(),
-      });
+    const { snapshot, cursor, inheritedFrom, parentSnapshot } =
+      await manager.inspectWithInheritance(sessionID);
+    return formatInspection(snapshot, cursor, {
+      cacheTTLMs: manager.getDefaultCacheTTLMs(),
+      inheritedFrom,
+      parentSnapshot,
     });
   }
 
@@ -173,6 +180,7 @@ export async function executeCairnCommand(
       const result = await session.compactWorkingMaterial({
         runStage1: true,
         runStage2: false,
+        maskableTurnClassifier: classifyOpenCodeSyntheticTurn,
       });
       return `Stage-1 masking complete: ${result.stage1MaskedCount} tool output(s) masked (~${result.stage1ReclaimedTokens} tokens reclaimed).`;
     });
@@ -186,6 +194,17 @@ export async function executeCairnCommand(
       const session = await manager.getOrOpen(sessionID);
       await session.setApprovalMode(rest as ApprovalMode);
       return `Approval mode set to "${rest}".`;
+    });
+  }
+
+  if (sub === "controller") {
+    if (rest !== "human" && rest !== "reversible" && rest !== "autonomous") {
+      return "Usage: /cairn controller <human|reversible|autonomous>";
+    }
+    return manager.runExclusive(sessionID, async () => {
+      const session = await manager.getOrOpen(sessionID);
+      await session.setControllerMode(rest as ControllerMode);
+      return `Controller mode set to "${rest}".`;
     });
   }
 

@@ -6,23 +6,45 @@ import {
   CAIRN_CONTROL_METADATA_KEY,
   CAIRN_SYSTEM_METADATA_KEY,
   isCairnControlMessage,
+  projectInheritedParentContext,
   projectOpenCodeContext,
   renderCairnSystemPartsFromSnapshot,
 } from "./projector.js";
 import { OpenCodeSummarizer, type TextGenerator } from "./provider-bridge.js";
 import {
   CairnSessionManager,
+  type ParentSessionResolver,
   type TrailingAssistantFetcher,
 } from "./session-manager.js";
 import { OpenCodeStorageSessionStore } from "./storage-store.js";
-import { registerCairnTools } from "./tools.js";
+import {
+  filterEventToolsForControllerMode,
+  registerCairnTools,
+} from "./tools.js";
 import type { CairnPluginOptions } from "./types.js";
 
 function parsePluginOptions(raw: unknown): CairnPluginOptions {
   if (raw === null || raw === undefined || typeof raw !== "object") {
     return {};
   }
-  return raw as CairnPluginOptions;
+  const obj = raw as Record<string, unknown>;
+  const sanitized: Record<string, unknown> = { ...obj };
+  if (
+    obj.controllerMode !== undefined &&
+    obj.controllerMode !== "human" &&
+    obj.controllerMode !== "reversible" &&
+    obj.controllerMode !== "autonomous"
+  ) {
+    delete sanitized.controllerMode;
+  }
+  if (
+    obj.inheritParentContext !== undefined &&
+    obj.inheritParentContext !== "readonly" &&
+    obj.inheritParentContext !== "off"
+  ) {
+    delete sanitized.inheritParentContext;
+  }
+  return sanitized as CairnPluginOptions;
 }
 
 function createOpenCodeTextGenerator(
@@ -97,6 +119,25 @@ function createTrailingAssistantFetcher(
   };
 }
 
+function createParentSessionResolver(ctx: Context): ParentSessionResolver {
+  return async (sessionID: string): Promise<string | null> => {
+    const getFn = (
+      ctx.session as {
+        readonly get?: (input: {
+          readonly sessionID: string;
+        }) => Promise<{ readonly parentID?: unknown } | null | undefined>;
+      }
+    ).get;
+    if (typeof getFn !== "function") {
+      return null;
+    }
+    const info = await getFn({ sessionID });
+    return typeof info?.parentID === "string" && info.parentID.trim().length > 0
+      ? info.parentID
+      : null;
+  };
+}
+
 export interface CreateCairnPluginOptions {
   readonly clock?: Clock;
   readonly optionsOverride?: CairnPluginOptions;
@@ -122,6 +163,7 @@ export function createCairnPlugin(
         pluginOptions,
         clock: overrides?.clock,
         fetchTrailingAssistantText: createTrailingAssistantFetcher(ctx),
+        resolveParentSessionId: createParentSessionResolver(ctx),
       });
 
       const disposables: Array<{ dispose(): Promise<void> }> = [];
@@ -131,7 +173,7 @@ export function createCairnPlugin(
           editor.add({
             name: "cairn",
             description:
-              "Manage cairn 4-zone context pruning (/cairn help|inspect|plan|pin|unpin|lesson|close|abandon|restore|approve|reject|mask|mode|cold-cache|ack|reset)",
+              "Manage cairn 4-zone context pruning (/cairn help|inspect|plan|pin|unpin|lesson|close|abandon|restore|approve|reject|mask|mode|controller|cold-cache|ack|reset)",
             execute: async (invocation) => {
               let output: string;
               try {
@@ -164,12 +206,44 @@ export function createCairnPlugin(
       disposables.push(
         await ctx.session.hook("context", async (event) => {
           try {
+            // Read-only ancestor lookup runs BEFORE acquiring event.sessionID's lock so
+            // even cyclic parentID metadata can never AB-BA deadlock across session locks.
+            const inherited = await manager.getInheritedParentSnapshot(
+              event.sessionID,
+            );
             await manager.runExclusive(event.sessionID, async () => {
-              // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated)
-              if (!(await manager.hasActiveState(event.sessionID))) {
-                event.messages = event.messages.filter(
-                  (m) => !isCairnControlMessage(m),
+              const effectiveMode = await manager.getEffectiveControllerMode(
+                event.sessionID,
+              );
+              // Always strip disallowed controller-tier tools so "human" mode adds
+              // zero Zone 1 tool-schema tokens.
+              filterEventToolsForControllerMode(event.tools, effectiveMode);
+
+              const visibleMessages = event.messages.filter(
+                (m) => !isCairnControlMessage(m),
+              );
+              const isActive = await manager.hasActiveState(event.sessionID);
+              if (isActive || effectiveMode !== "human") {
+                manager.recordObservedMessages(
+                  event.sessionID,
+                  visibleMessages,
                 );
+              }
+
+              // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated),
+              // while still inheriting read-only parent Zones 2–3 when spawned as a child subagent.
+              if (!isActive) {
+                if (inherited !== null) {
+                  projectInheritedParentContext({
+                    parentSnapshot: inherited.snapshot,
+                    parentSessionId: inherited.parentSessionId,
+                    event,
+                    visibleMessages,
+                    options: pluginOptions,
+                  });
+                } else {
+                  event.messages = visibleMessages;
+                }
                 return;
               }
               const modelId = `${event.model.providerID}/${event.model.id}`;
@@ -180,6 +254,7 @@ export function createCairnPlugin(
                 event,
                 cursor,
                 options: pluginOptions,
+                inheritedParent: inherited,
                 nowMs: overrides?.clock?.now(),
               });
               await manager.saveCursor(event.sessionID, result.cursor);

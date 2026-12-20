@@ -1,6 +1,9 @@
+import type { SessionContext } from "@opencode/plugin/promise/session";
 import type { ToolEditor } from "@opencode/plugin/promise/tool";
 import {
   type ArchiveRef,
+  asPinId,
+  type ControllerMode,
   parseArchiveRef,
   type RestoreOptions,
 } from "@sayedhfatimi/cairn/core";
@@ -10,6 +13,66 @@ import {
 } from "./session-manager.js";
 
 const DEFAULT_RESTORE_MAX_CHARS = 24_000;
+
+export const REVERSIBLE_CAIRN_TOOLS = [
+  "cairn_close_task",
+  "cairn_abandon_task",
+] as const;
+
+export const AUTONOMOUS_ONLY_CAIRN_TOOLS = [
+  "cairn_pin",
+  "cairn_unpin",
+  "cairn_supersede_pin",
+] as const;
+
+export const ALL_CONTROLLER_CAIRN_TOOLS: readonly string[] = [
+  ...REVERSIBLE_CAIRN_TOOLS,
+  ...AUTONOMOUS_ONLY_CAIRN_TOOLS,
+];
+
+/** Returns the autonomous cairn tool names permitted for the given controllerMode. */
+export function getAllowedControllerTools(
+  mode: ControllerMode,
+): readonly string[] {
+  if (mode === "autonomous") {
+    return ALL_CONTROLLER_CAIRN_TOOLS;
+  }
+  if (mode === "reversible") {
+    return REVERSIBLE_CAIRN_TOOLS;
+  }
+  return [];
+}
+
+function matchesToolName(key: string, toolName: string): boolean {
+  return (
+    key === toolName ||
+    key.endsWith(`:${toolName}`) ||
+    key.endsWith(`.${toolName}`) ||
+    key.endsWith(`/${toolName}`)
+  );
+}
+
+/**
+ * Strips disallowed controller-tier cairn tools from OpenCode's outbound `event.tools`
+ * map so `"human"` mode sends zero extra Zone 1 tool-schema tokens.
+ */
+export function filterEventToolsForControllerMode(
+  eventTools: SessionContext["tools"] | undefined,
+  mode: ControllerMode,
+): void {
+  if (eventTools === undefined || eventTools === null) return;
+  const allowed = new Set<string>(getAllowedControllerTools(mode));
+  const disallowed = ALL_CONTROLLER_CAIRN_TOOLS.filter(
+    (name) => !allowed.has(name),
+  );
+  if (disallowed.length === 0) return;
+
+  for (const key of Object.keys(eventTools)) {
+    if (disallowed.some((name) => matchesToolName(key, name))) {
+      delete eventTools[key];
+    }
+  }
+}
 
 /**
  * Registers cairn's model-callable tools on OpenCode's ToolEditor using plain JSON Schema
@@ -34,14 +97,15 @@ export function registerCairnTools(
       additionalProperties: false,
     },
     execute: async (_input, context) => {
-      return manager.runExclusive(context.sessionID, async () => {
-        const { snapshot, cursor } = await manager.inspect(context.sessionID);
-        return {
-          content: formatInspection(snapshot, cursor, {
-            cacheTTLMs: manager.getDefaultCacheTTLMs(),
-          }),
-        };
-      });
+      const { snapshot, cursor, inheritedFrom, parentSnapshot } =
+        await manager.inspectWithInheritance(context.sessionID);
+      return {
+        content: formatInspection(snapshot, cursor, {
+          cacheTTLMs: manager.getDefaultCacheTTLMs(),
+          inheritedFrom,
+          parentSnapshot,
+        }),
+      };
     },
   });
 
@@ -244,20 +308,333 @@ export function registerCairnTools(
             ? input.maxChars
             : DEFAULT_RESTORE_MAX_CHARS,
       };
+      // Pure read-only archive lookup (manages per-session locking internally to avoid
+      // nested child->parent lock acquisition across ancestor sessions).
+      try {
+        const resolved = await manager.readArchiveWithInheritance(
+          context.sessionID,
+          ref,
+          restoreOptions,
+        );
+        return {
+          content: `Restored ${trimmedRef} (read-only):\n${resolved.content.length > 0 ? resolved.content : "(empty)"}`,
+        };
+      } catch (err) {
+        return {
+          content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    },
+  });
+
+  // --- Reversible-tier tools (filtered out of event.tools in "human" mode) ---
+
+  tools.add({
+    name: "cairn_close_task",
+    description:
+      "Close and archive the completed current task with a concise one-line stub, promoting any active in-place Pins to Zone 3 and pruning Zone 4 working context losslessly (restorable via cairn_restore). Requires controllerMode 'reversible' or 'autonomous'. Writes no project files.",
+    input: {
+      type: "object",
+      properties: {
+        stubLine: {
+          type: "string",
+          description:
+            "Concise one-line summary of the completed task (decisions, files, key outcomes).",
+        },
+      },
+      required: ["stubLine"],
+      additionalProperties: false,
+    },
+    execute: async (rawInput, context) => {
+      const input = rawInput as { readonly stubLine?: unknown };
+      const stubLine =
+        typeof input.stubLine === "string" ? input.stubLine.trim() : "";
+      if (stubLine.length === 0) {
+        return {
+          content: "Error: stubLine must be a non-empty string.",
+        };
+      }
       return manager.runExclusive(context.sessionID, async () => {
-        if (!(await manager.hasActiveState(context.sessionID))) {
+        const mode = await manager.getEffectiveControllerMode(
+          context.sessionID,
+        );
+        if (mode !== "reversible" && mode !== "autonomous") {
           return {
-            content:
-              "Error: No active cairn session archive exists for this session.",
+            content: `Error: cairn_close_task is disabled in controllerMode "${mode}". Enable with "/cairn controller reversible" or "/cairn controller autonomous".`,
           };
         }
-        const session = await manager.getOrOpen(context.sessionID);
-        // Pure read-only archive lookup: tool-result already delivers the restored content
-        // at the immutable turn position without duplicating it into moving Zone 4 tail.
         try {
-          const resolved = session.readArchive(ref, restoreOptions);
+          const closed = await manager.closeAndAdvanceTask(context.sessionID, {
+            outcome: "completed",
+            stubLine,
+            actor: "model_autonomous",
+          });
           return {
-            content: `Restored ${trimmedRef} (read-only):\n${resolved.content.length > 0 ? resolved.content : "(empty)"}`,
+            content: `Task completed (${closed.stubId}, ref: ${closed.archiveRef}, promoted ${closed.promotedCount} pin(s), pruned ${closed.prunedMessageCount} message(s)). Active task is now ${closed.nextTaskId}.`,
+          };
+        } catch (err) {
+          return {
+            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+          };
+        }
+      });
+    },
+  });
+
+  tools.add({
+    name: "cairn_abandon_task",
+    description:
+      "Abandon the current dead-end task with a concise one-line stub, archiving its transcript losslessly and resetting Zone 4. Requires controllerMode 'reversible' or 'autonomous'. Writes no project files.",
+    input: {
+      type: "object",
+      properties: {
+        stubLine: {
+          type: "string",
+          description:
+            "Concise one-line summary of why the task was abandoned.",
+        },
+      },
+      required: ["stubLine"],
+      additionalProperties: false,
+    },
+    execute: async (rawInput, context) => {
+      const input = rawInput as { readonly stubLine?: unknown };
+      const stubLine =
+        typeof input.stubLine === "string" ? input.stubLine.trim() : "";
+      if (stubLine.length === 0) {
+        return {
+          content: "Error: stubLine must be a non-empty string.",
+        };
+      }
+      return manager.runExclusive(context.sessionID, async () => {
+        const mode = await manager.getEffectiveControllerMode(
+          context.sessionID,
+        );
+        if (mode !== "reversible" && mode !== "autonomous") {
+          return {
+            content: `Error: cairn_abandon_task is disabled in controllerMode "${mode}". Enable with "/cairn controller reversible" or "/cairn controller autonomous".`,
+          };
+        }
+        try {
+          const closed = await manager.closeAndAdvanceTask(context.sessionID, {
+            outcome: "abandoned",
+            stubLine,
+            actor: "model_autonomous",
+          });
+          return {
+            content: `Task abandoned (${closed.stubId}, ref: ${closed.archiveRef}, promoted ${closed.promotedCount} pin(s), pruned ${closed.prunedMessageCount} message(s)). Active task is now ${closed.nextTaskId}.`,
+          };
+        } catch (err) {
+          return {
+            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+          };
+        }
+      });
+    },
+  });
+
+  // --- Autonomous-tier tools (filtered out of event.tools unless "autonomous") ---
+
+  tools.add({
+    name: "cairn_pin",
+    description:
+      "Create an in-place [MODEL] Pin (settled finding, contract, or invariant) that stays in Zone 4 with zero prefix invalidation and promotes to Zone 3 on cairn_close_task. Requires controllerMode 'autonomous'. Cannot mutate human Pins. Writes no project files.",
+    input: {
+      type: "object",
+      properties: {
+        content: {
+          type: "string",
+          description: "Concise settled decision, contract, or key finding.",
+        },
+        kind: {
+          type: "string",
+          enum: ["verbatim", "distilled"],
+          description: "verbatim or distilled (default distilled).",
+        },
+      },
+      required: ["content"],
+      additionalProperties: false,
+    },
+    execute: async (rawInput, context) => {
+      const input = rawInput as {
+        readonly content?: unknown;
+        readonly kind?: unknown;
+      };
+      const content =
+        typeof input.content === "string" ? input.content.trim() : "";
+      if (content.length === 0) {
+        return { content: "Error: Pin content must be a non-empty string." };
+      }
+      const kind =
+        input.kind === "verbatim" || input.kind === "distilled"
+          ? input.kind
+          : "distilled";
+      return manager.runExclusive(context.sessionID, async () => {
+        const mode = await manager.getEffectiveControllerMode(
+          context.sessionID,
+        );
+        if (mode !== "autonomous") {
+          return {
+            content: `Error: cairn_pin requires controllerMode "autonomous" (current: "${mode}"). Enable with "/cairn controller autonomous" or use cairn_propose_pin.`,
+          };
+        }
+        try {
+          const session = await manager.getOrOpen(context.sessionID);
+          const pinId = await session.pin({
+            kind,
+            content,
+            actor: "model_autonomous",
+          });
+          return {
+            content: `Pinned ${pinId} [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task).`,
+          };
+        } catch (err) {
+          return {
+            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+          };
+        }
+      });
+    },
+  });
+
+  tools.add({
+    name: "cairn_unpin",
+    description:
+      "Unpin an existing [MODEL] Pin by pinId. Strictly cannot unpin human-authored Pins. Requires controllerMode 'autonomous'. Writes no project files.",
+    input: {
+      type: "object",
+      properties: {
+        pinId: {
+          type: "string",
+          description: "ID of the [MODEL] Pin to unpin.",
+        },
+        reason: {
+          type: "string",
+          description: "Short reason for unpinning.",
+        },
+      },
+      required: ["pinId"],
+      additionalProperties: false,
+    },
+    execute: async (rawInput, context) => {
+      const input = rawInput as {
+        readonly pinId?: unknown;
+        readonly reason?: unknown;
+      };
+      const pinId = typeof input.pinId === "string" ? input.pinId.trim() : "";
+      if (pinId.length === 0) {
+        return { content: "Error: pinId must be a non-empty string." };
+      }
+      const reason =
+        typeof input.reason === "string" && input.reason.trim().length > 0
+          ? input.reason.trim()
+          : "Unpinned via cairn_unpin";
+      return manager.runExclusive(context.sessionID, async () => {
+        const mode = await manager.getEffectiveControllerMode(
+          context.sessionID,
+        );
+        if (mode !== "autonomous") {
+          return {
+            content: `Error: cairn_unpin requires controllerMode "autonomous" (current: "${mode}").`,
+          };
+        }
+        if (!(await manager.hasActiveState(context.sessionID))) {
+          return {
+            content: "Error: No active cairn session to unpin from.",
+          };
+        }
+        try {
+          const session = await manager.getOrOpen(context.sessionID);
+          await session.unpin(asPinId(pinId), reason, {
+            actor: "model_autonomous",
+          });
+          return { content: `Unpinned [MODEL] Pin ${pinId}.` };
+        } catch (err) {
+          return {
+            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+          };
+        }
+      });
+    },
+  });
+
+  tools.add({
+    name: "cairn_supersede_pin",
+    description:
+      "Replace an existing [MODEL] Pin with updated content. Strictly cannot supersede human-authored Pins. Requires controllerMode 'autonomous'. Writes no project files.",
+    input: {
+      type: "object",
+      properties: {
+        oldPinId: {
+          type: "string",
+          description: "ID of the [MODEL] Pin to supersede.",
+        },
+        content: {
+          type: "string",
+          description: "Updated Pin content.",
+        },
+        kind: {
+          type: "string",
+          enum: ["verbatim", "distilled"],
+          description: "verbatim or distilled (default distilled).",
+        },
+        reason: {
+          type: "string",
+          description: "Short reason for superseding.",
+        },
+      },
+      required: ["oldPinId", "content"],
+      additionalProperties: false,
+    },
+    execute: async (rawInput, context) => {
+      const input = rawInput as {
+        readonly oldPinId?: unknown;
+        readonly content?: unknown;
+        readonly kind?: unknown;
+        readonly reason?: unknown;
+      };
+      const oldPinId =
+        typeof input.oldPinId === "string" ? input.oldPinId.trim() : "";
+      const content =
+        typeof input.content === "string" ? input.content.trim() : "";
+      if (oldPinId.length === 0 || content.length === 0) {
+        return {
+          content:
+            "Error: oldPinId and content must both be non-empty strings.",
+        };
+      }
+      const kind =
+        input.kind === "verbatim" || input.kind === "distilled"
+          ? input.kind
+          : "distilled";
+      const reason =
+        typeof input.reason === "string" && input.reason.trim().length > 0
+          ? input.reason.trim()
+          : "Superseded via cairn_supersede_pin";
+      return manager.runExclusive(context.sessionID, async () => {
+        const mode = await manager.getEffectiveControllerMode(
+          context.sessionID,
+        );
+        if (mode !== "autonomous") {
+          return {
+            content: `Error: cairn_supersede_pin requires controllerMode "autonomous" (current: "${mode}").`,
+          };
+        }
+        if (!(await manager.hasActiveState(context.sessionID))) {
+          return {
+            content: "Error: No active cairn session to supersede a pin in.",
+          };
+        }
+        try {
+          const session = await manager.getOrOpen(context.sessionID);
+          const newPinId = await session.supersedePin(asPinId(oldPinId), {
+            kind,
+            content,
+            reason,
+            actor: "model_autonomous",
+          });
+          return {
+            content: `Superseded [MODEL] Pin ${oldPinId} with ${newPinId} [MODEL].`,
           };
         } catch (err) {
           return {

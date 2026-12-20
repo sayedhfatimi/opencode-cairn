@@ -9,11 +9,13 @@ import {
   type CanonicalSessionState,
   type ContextSession,
   type HarnessHeader,
+  type MaskableTurnClassifier,
   type RequestProjection,
   type SessionSnapshot,
   type TextBlock,
   type ToolResultBlock,
   type ToolUseBlock,
+  type TurnId,
 } from "@sayedhfatimi/cairn/core";
 import { inferCacheWriteToReadRatio } from "./provider-bridge.js";
 import { sanitizeCairnIdSegment } from "./session-manager.js";
@@ -23,6 +25,34 @@ export type SystemPart = SessionContext["system"][number];
 
 export const CAIRN_SYSTEM_METADATA_KEY = "cairnZone";
 export const CAIRN_CONTROL_METADATA_KEY = "cairnControl";
+
+const BACKGROUND_RESULT_RE =
+  /^\s*(?:<background-result(?:\s[^>]*)?>[\s\S]*?<\/background-result>\s*)+$/i;
+const OPENCODE_TURN_ID_RE = /^oc-t(\d+)-m(\d+)$/;
+
+/** Returns true when an OpenCode `user` message consists solely of synthetic `<background-result>` envelope(s). */
+export function isOpenCodeBackgroundResultMessage(
+  msg: SessionRequestMessage,
+): boolean {
+  if (msg.role !== "user") return false;
+  const text = extractTextBlocks(msg)
+    .map((b) => b.text)
+    .join("\n");
+  return BACKGROUND_RESULT_RE.test(text);
+}
+
+/**
+ * Classifies OpenCode synthetic `<background-result>` subagent return envelopes
+ * delivered as `user` messages so core cairn's Stage-1 masking can reclaim oversized
+ * stale subagent outputs under Stage1CacheEconomics without touching human user turns.
+ */
+export const classifyOpenCodeSyntheticTurn: MaskableTurnClassifier = (turn) => {
+  const fullText = turn.content.map((b) => b.text).join("\n");
+  if (BACKGROUND_RESULT_RE.test(fullText)) {
+    return { label: "background-result" };
+  }
+  return null;
+};
 
 /** Returns true for synthetic status notices emitted by /cairn commands (never sent to LLM). */
 export function isCairnControlMessage(msg: SessionRequestMessage): boolean {
@@ -356,7 +386,7 @@ export function renderCairnSystemParts(
         "### Active Pins (Authoritative Decisions)",
         ...z3.activePins.map(
           (pin) =>
-            `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}) ${pin.content}`,
+            `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${pin.authority === "model_autonomous" ? ", MODEL" : ""}) ${pin.content}`,
         ),
       );
     }
@@ -373,7 +403,7 @@ export function renderCairnSystemParts(
         "### Completed / Archived Tasks (Restorable via cairn_restore)",
         ...z3.taskStubs.map(
           (stub) =>
-            `- [${stub.outcome}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`,
+            `- [${stub.outcome}${stub.authority === "model_autonomous" ? ", MODEL" : ""}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`,
         ),
       );
     }
@@ -395,15 +425,23 @@ export function renderCairnSystemParts(
  */
 export function renderCairnSystemPartsFromSnapshot(
   snapshot: SessionSnapshot,
-  options?: { readonly includeInPlacePins?: boolean },
+  options?: {
+    readonly includeInPlacePins?: boolean;
+    readonly inheritedFromSessionId?: string | null;
+  },
 ): SystemPart[] {
   const parts: SystemPart[] = [];
+  const inheritedLabel =
+    options?.inheritedFromSessionId !== undefined &&
+    options.inheritedFromSessionId !== null
+      ? ` (inherited read-only from parent session ${options.inheritedFromSessionId})`
+      : "";
 
   if (snapshot.livingPlan !== null) {
     parts.push({
       type: "text",
       text: [
-        `## Living Plan (rev ${snapshot.livingPlan.revision})`,
+        `## Living Plan (rev ${snapshot.livingPlan.revision})${inheritedLabel}`,
         snapshot.livingPlan.content,
       ].join("\n"),
       metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 2 },
@@ -416,7 +454,7 @@ export function renderCairnSystemPartsFromSnapshot(
       "### Active Pins (Authoritative Decisions)",
       ...snapshot.consolidatedPins.map(
         (pin) =>
-          `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}) ${pin.content}`,
+          `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${pin.authority === "model_autonomous" ? ", MODEL" : ""}) ${pin.content}`,
       ),
     );
   }
@@ -425,7 +463,7 @@ export function renderCairnSystemPartsFromSnapshot(
       "### Active Mid-Task Pins (In-Place Authoritative Decisions)",
       ...snapshot.inPlacePins.map(
         (pin) =>
-          `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}) ${pin.content}`,
+          `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${pin.authority === "model_autonomous" ? ", MODEL" : ""}) ${pin.content}`,
       ),
     );
   }
@@ -442,7 +480,7 @@ export function renderCairnSystemPartsFromSnapshot(
       "### Completed / Archived Tasks (Restorable via cairn_restore)",
       ...snapshot.activeStubs.map(
         (stub) =>
-          `- [${stub.outcome}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`,
+          `- [${stub.outcome}${stub.authority === "model_autonomous" ? ", MODEL" : ""}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`,
       ),
     );
   }
@@ -450,7 +488,10 @@ export function renderCairnSystemPartsFromSnapshot(
   if (sections.length > 0) {
     parts.push({
       type: "text",
-      text: ["## Consolidated Survivors (cairn)", ...sections].join("\n"),
+      text: [
+        `## Consolidated Survivors (cairn)${inheritedLabel}`,
+        ...sections,
+      ].join("\n"),
       metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 3 },
     });
   }
@@ -458,19 +499,90 @@ export function renderCairnSystemPartsFromSnapshot(
   return parts;
 }
 
-/** Collects all active Stage-1 mask placeholders for the current task directly from state. */
-function collectActiveTaskMaskMap(
+interface MaskedUserTurnEntry {
+  readonly placeholder: string;
+  readonly expectedText: string;
+}
+
+interface ActiveTaskMasks {
+  readonly toolOutputs: Map<string, string>;
+  readonly userTurnsByMsgIndex: Map<number, MaskedUserTurnEntry[]>;
+}
+
+function parseOpenCodeTurnId(
+  turnId: string,
+): { readonly turnSeq: number; readonly msgIndex: number } | null {
+  const m = OPENCODE_TURN_ID_RE.exec(turnId);
+  if (m === null || m[1] === undefined || m[2] === undefined) return null;
+  const turnSeq = Number.parseInt(m[1], 10);
+  const msgIndex = Number.parseInt(m[2], 10);
+  if (
+    !Number.isSafeInteger(turnSeq) ||
+    turnSeq < 0 ||
+    !Number.isSafeInteger(msgIndex) ||
+    msgIndex < 0
+  ) {
+    return null;
+  }
+  return { turnSeq, msgIndex };
+}
+
+function getRecordedUserTurnText(
   state: CanonicalSessionState,
-): Map<string, string> {
-  const map = new Map<string, string>();
-  if (state.activeTaskId === null) return map;
+  turnId: TurnId,
+): string | null {
+  const recorded = state.turns.get(turnId);
+  if (recorded?.turnGroup.kind !== "user_turn") return null;
+  return recorded.turnGroup.content.map((b) => b.text).join("\n");
+}
+
+function pushUserTurnMask(
+  map: Map<number, MaskedUserTurnEntry[]>,
+  state: CanonicalSessionState,
+  turnId: TurnId,
+  placeholder: string,
+  turnSeqFloor: number,
+): void {
+  const parsed = parseOpenCodeTurnId(String(turnId));
+  if (parsed === null || parsed.turnSeq <= turnSeqFloor) return;
+  const expectedText = getRecordedUserTurnText(state, turnId);
+  if (expectedText === null) return;
+  const list = map.get(parsed.msgIndex);
+  const entry: MaskedUserTurnEntry = { placeholder, expectedText };
+  if (list !== undefined) {
+    list.push(entry);
+  } else {
+    map.set(parsed.msgIndex, [entry]);
+  }
+}
+
+/** Collects all active Stage-1 mask placeholders for the current task directly from state. */
+function collectActiveTaskMasks(
+  state: CanonicalSessionState,
+  turnSeqFloor: number,
+): ActiveTaskMasks {
+  const toolOutputs = new Map<string, string>();
+  const userTurnsByMsgIndex = new Map<number, MaskedUserTurnEntry[]>();
+  if (state.activeTaskId === null) {
+    return { toolOutputs, userTurnsByMsgIndex };
+  }
   for (const batch of state.maskBatches) {
     if (batch.taskId !== state.activeTaskId) continue;
     for (const target of batch.targets) {
-      map.set(target.toolCallId, target.placeholder);
+      if (target.targetKind === "user_turn") {
+        pushUserTurnMask(
+          userTurnsByMsgIndex,
+          state,
+          target.turnId,
+          target.placeholder,
+          turnSeqFloor,
+        );
+      } else if (target.toolCallId !== undefined) {
+        toolOutputs.set(target.toolCallId, target.placeholder);
+      }
     }
   }
-  return map;
+  return { toolOutputs, userTurnsByMsgIndex };
 }
 
 /**
@@ -489,8 +601,9 @@ function buildZone4Envelope(
   if (projection !== null) {
     for (const entry of projection.zone4WorkingMaterial) {
       if (entry.kind === "in_place_pin") {
+        const authTag = entry.authority === "model_autonomous" ? ", MODEL" : "";
         lines.push(
-          `[ACTIVE PIN (in-place, ${entry.pinId}, ${entry.pinKind})]: ${entry.content}`,
+          `[ACTIVE PIN (in-place, ${entry.pinId}, ${entry.pinKind}${authTag})]: ${entry.content}`,
         );
       } else if (entry.kind === "restored_span") {
         if (
@@ -516,8 +629,9 @@ function buildZone4Envelope(
         pin.placement === "in-place" &&
         pin.createdTaskId === state.activeTaskId
       ) {
+        const authTag = pin.authority === "model_autonomous" ? ", MODEL" : "";
         lines.push(
-          `[ACTIVE PIN (in-place, ${pin.pinId}, ${pin.kind})]: ${pin.content}`,
+          `[ACTIVE PIN (in-place, ${pin.pinId}, ${pin.kind}${authTag})]: ${pin.content}`,
         );
       }
     }
@@ -555,27 +669,55 @@ function buildZone4Envelope(
 }
 
 /**
- * Applies cairn's Stage-1 masked tool outputs onto OpenCode's outbound message array
- * in place, preserving tool-call / tool-result IDs and OpenCode's ToolResultValue schema.
+ * Applies cairn's Stage-1 masked tool outputs and masked synthetic user turns onto
+ * OpenCode's outbound message array in place, preserving tool-call / tool-result IDs
+ * and OpenCode's ToolResultValue schema.
  */
-function applyMaskedToolOutputs(
+function applyStage1Masks(
   messages: readonly SessionRequestMessage[],
-  maskedByCallId: ReadonlyMap<string, string>,
-): SessionRequestMessage[] {
-  if (maskedByCallId.size === 0) {
-    return messages.slice();
+  sliceStartIndex: number,
+  masks: ActiveTaskMasks,
+): {
+  readonly messages: SessionRequestMessage[];
+  readonly maskedCount: number;
+} {
+  if (masks.toolOutputs.size === 0 && masks.userTurnsByMsgIndex.size === 0) {
+    return { messages: messages.slice(), maskedCount: 0 };
   }
 
-  return messages.map((msg) => {
-    if (msg.role !== "tool") return msg;
+  let maskedCount = 0;
+  const updated = messages.map((msg, relIdx) => {
+    if (msg.role === "user" && masks.userTurnsByMsgIndex.size > 0) {
+      const absIdx = sliceStartIndex + relIdx;
+      const candidates = masks.userTurnsByMsgIndex.get(absIdx);
+      if (candidates !== undefined && candidates.length > 0) {
+        const text = extractTextBlocks(msg)
+          .map((b) => b.text)
+          .join("\n");
+        if (BACKGROUND_RESULT_RE.test(text)) {
+          const match = candidates.find((c) => c.expectedText === text);
+          if (match !== undefined) {
+            maskedCount += 1;
+            return {
+              ...msg,
+              content: [{ type: "text" as const, text: match.placeholder }],
+            } as unknown as SessionRequestMessage;
+          }
+        }
+      }
+      return msg;
+    }
+
+    if (msg.role !== "tool" || masks.toolOutputs.size === 0) return msg;
     let changed = false;
     const nextContent = msg.content.map((part) => {
       if (part.type !== "tool-result") return part;
       const sanitizedId = sanitizeCairnIdSegment(part.id, "tool");
       const placeholder =
-        maskedByCallId.get(sanitizedId) ?? maskedByCallId.get(part.id);
+        masks.toolOutputs.get(sanitizedId) ?? masks.toolOutputs.get(part.id);
       if (placeholder === undefined) return part;
       changed = true;
+      maskedCount += 1;
       return {
         ...part,
         result: {
@@ -590,6 +732,8 @@ function applyMaskedToolOutputs(
       ? ({ ...msg, content: nextContent } as SessionRequestMessage)
       : msg;
   });
+
+  return { messages: updated, maskedCount };
 }
 
 function hasAnyCairnFeatures(
@@ -645,6 +789,10 @@ export async function projectOpenCodeContext(params: {
   readonly event: SessionContext;
   readonly cursor: OpenCodeSessionCursor;
   readonly options: CairnPluginOptions;
+  readonly inheritedParent?: {
+    readonly parentSessionId: string;
+    readonly snapshot: SessionSnapshot;
+  } | null;
   readonly nowMs?: number;
 }): Promise<ProjectContextResult> {
   const { session, event, options } = params;
@@ -667,6 +815,9 @@ export async function projectOpenCodeContext(params: {
     params.cursor.nextTurnSeq ?? 0,
     session.state.turns.size,
   );
+  const turnSeqFloor = historyShrank
+    ? nextTurnSeq
+    : (params.cursor.turnSeqFloor ?? 0);
 
   if (params.cursor.pendingBoundaryAdvance === true && !historyShrank) {
     // When cairn already observed prior turns (lastObservedMessageCount > 0), scan forward
@@ -724,6 +875,7 @@ export async function projectOpenCodeContext(params: {
     syncedMessageCount,
     lastObservedMessageCount: visibleMessages.length,
     nextTurnSeq,
+    turnSeqFloor,
     pendingBoundaryAdvance: false,
     acknowledgeNextColdCache: false,
     lastModelId: modelId,
@@ -733,13 +885,23 @@ export async function projectOpenCodeContext(params: {
     (part) => part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
   );
 
+  const inheritedSystemParts =
+    params.inheritedParent !== undefined && params.inheritedParent !== null
+      ? renderCairnSystemPartsFromSnapshot(params.inheritedParent.snapshot, {
+          includeInPlacePins: true,
+          inheritedFromSessionId: params.inheritedParent.parentSessionId,
+        })
+      : [];
+
   const header: HarnessHeader = {
     systemPrompt:
       baseSystem.map((p) => p.text).join("\n\n") || "OpenCode coding assistant",
   };
 
   const autoMask = options.autoMask ?? true;
-  const activeFeatures = hasAnyCairnFeatures(session, params.cursor);
+  const activeFeatures =
+    hasAnyCairnFeatures(session, params.cursor) ||
+    inheritedSystemParts.length > 0;
 
   if (!activeFeatures && !autoMask) {
     event.messages = visibleMessages;
@@ -792,6 +954,7 @@ export async function projectOpenCodeContext(params: {
     const masked = await session.compactWorkingMaterial({
       runStage1: true,
       runStage2: false,
+      maskableTurnClassifier: classifyOpenCodeSyntheticTurn,
       cacheEconomics: {
         cacheWriteToReadRatio: inferCacheWriteToReadRatio(modelId),
         expectedRemainingTurns: 4,
@@ -847,11 +1010,13 @@ export async function projectOpenCodeContext(params: {
     options.zone23Placement,
   );
   // Even when prepareRequest is blocked (ColdCacheConfirmation / BudgetConflict), NEVER strip
-  // authoritative Zones 2–3 from the outbound request.
-  const cairnSystemParts =
+  // authoritative Zones 2–3 from the outbound request. Preserve inherited parent Zones 2–3
+  // ahead of the child's own Zones 2–3 when a child session also activates its own cairn state.
+  const ownSystemParts =
     projection !== null
       ? renderCairnSystemParts(projection)
       : renderCairnSystemPartsFromSnapshot(session.inspect());
+  const cairnSystemParts = [...inheritedSystemParts, ...ownSystemParts];
 
   if (placement === "system" && cairnSystemParts.length > 0) {
     event.system = [...baseSystem, ...cairnSystemParts];
@@ -867,23 +1032,31 @@ export async function projectOpenCodeContext(params: {
   const slicedMessages = visibleMessages.slice(activeTaskStartIndex);
 
   // Collect Stage-1 masks (falling back to session.state.maskBatches when prepareRequest blocked)
-  const maskedMap =
+  const activeMasks: ActiveTaskMasks =
     projection !== null
       ? (() => {
-          const m = new Map<string, string>();
+          const toolOutputs = new Map<string, string>();
+          const userTurnsByMsgIndex = new Map<number, MaskedUserTurnEntry[]>();
           for (const entry of projection.zone4WorkingMaterial) {
-            if (
-              entry.kind === "turn_group" &&
-              entry.maskedToolOutputs !== undefined
-            ) {
+            if (entry.kind !== "turn_group") continue;
+            if (entry.maskedToolOutputs !== undefined) {
               for (const mask of entry.maskedToolOutputs) {
-                m.set(mask.toolCallId, mask.placeholder);
+                toolOutputs.set(mask.toolCallId, mask.placeholder);
               }
             }
+            if (entry.maskedUserTurn !== undefined) {
+              pushUserTurnMask(
+                userTurnsByMsgIndex,
+                session.state,
+                entry.turnId,
+                entry.maskedUserTurn.placeholder,
+                turnSeqFloor,
+              );
+            }
           }
-          return m;
+          return { toolOutputs, userTurnsByMsgIndex };
         })()
-      : collectActiveTaskMaskMap(session.state);
+      : collectActiveTaskMasks(session.state, turnSeqFloor);
 
   // Legacy dedup: suppress ONLY specific `restoreId`s that were already emitted (or masked)
   // by pre-readArchive versions of `cairn_restore` (directly or via OpenCode V2 `execute`).
@@ -922,7 +1095,12 @@ export async function projectOpenCodeContext(params: {
     }
   }
 
-  let projectedMessages = applyMaskedToolOutputs(slicedMessages, maskedMap);
+  const maskedResult = applyStage1Masks(
+    slicedMessages,
+    activeTaskStartIndex,
+    activeMasks,
+  );
+  let projectedMessages = maskedResult.messages;
 
   // For providers with atomic systemInstruction caching (e.g. Gemini), prepend Zones 2–3
   // into the leading user message so Zone 1 (event.system) stays 100% immutable across closeTask.
@@ -951,6 +1129,31 @@ export async function projectOpenCodeContext(params: {
           content: [{ type: "text" as const, text: zone23Block }],
         } as unknown as SessionRequestMessage,
         ...projectedMessages,
+      ];
+    }
+  } else {
+    // Mid-turn model-invoked cairn_close_task leaves [A_call(cairn_close_task), T_result]
+    // as the start of Zone 4 (possibly preceded by OpenCode system control markers).
+    // Ensure Anthropic/OpenAI never receive an assistant-first conversational array.
+    const firstNonControlIdx = projectedMessages.findIndex(
+      (m) => !isOpenCodeControlMarker(m),
+    );
+    if (
+      firstNonControlIdx >= 0 &&
+      projectedMessages[firstNonControlIdx]?.role === "assistant"
+    ) {
+      projectedMessages = [
+        ...projectedMessages.slice(0, firstNonControlIdx),
+        {
+          role: "user" as const,
+          content: [
+            {
+              type: "text" as const,
+              text: "[Task boundary — previous task archived to Zone 3]",
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+        ...projectedMessages.slice(firstNonControlIdx),
       ];
     }
   }
@@ -1002,8 +1205,74 @@ export async function projectOpenCodeContext(params: {
   return {
     cursor: { ...updatedCursor, activeTaskStartIndex },
     prunedMessageCount,
-    maskedToolCount: maskedMap.size,
+    maskedToolCount: maskedResult.maskedCount,
     prefixFingerprint: projection?.prefixFingerprint ?? null,
     applied: true,
   };
+}
+
+/**
+ * Projects a parent session's Zones 2–3 read-only into a child subagent's context
+ * without creating or mutating any cairn state for the child session.
+ */
+export function projectInheritedParentContext(params: {
+  readonly parentSnapshot: SessionSnapshot;
+  readonly parentSessionId: string;
+  readonly event: SessionContext;
+  readonly visibleMessages: readonly SessionRequestMessage[];
+  readonly options: CairnPluginOptions;
+}): boolean {
+  const { parentSnapshot, parentSessionId, event, visibleMessages, options } =
+    params;
+  const parts = renderCairnSystemPartsFromSnapshot(parentSnapshot, {
+    includeInPlacePins: true,
+    inheritedFromSessionId: parentSessionId,
+  });
+  if (parts.length === 0) {
+    event.messages = visibleMessages.slice();
+    return false;
+  }
+
+  const baseSystem = event.system.filter(
+    (part) => part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
+  );
+  const placement = resolveZone23Placement(
+    event.model.providerID,
+    options.zone23Placement,
+  );
+
+  if (placement === "system") {
+    event.system = [...baseSystem, ...parts];
+    event.messages = visibleMessages.slice();
+    return true;
+  }
+
+  event.system = baseSystem;
+  const zone23Block = [
+    "<cairn_session_context>",
+    ...parts.map((p) => p.text),
+    "</cairn_session_context>",
+  ].join("\n\n");
+  const first = visibleMessages[0];
+  if (first !== undefined && first.role === "user") {
+    event.messages = [
+      {
+        ...first,
+        content: [
+          { type: "text" as const, text: zone23Block },
+          ...first.content,
+        ],
+      } as unknown as SessionRequestMessage,
+      ...visibleMessages.slice(1),
+    ];
+  } else {
+    event.messages = [
+      {
+        role: "user" as const,
+        content: [{ type: "text" as const, text: zone23Block }],
+      } as unknown as SessionRequestMessage,
+      ...visibleMessages,
+    ];
+  }
+  return true;
 }
