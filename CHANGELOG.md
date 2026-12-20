@@ -2,6 +2,12 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.2.3 (2026-12-20)
+
+### Fixed
+
+- **Deduplicate `cairn_restore` tool outputs from moving Zone 4 envelope (`src/projector.ts`):** When the model restores an archive via the `cairn_restore` tool during an active task, the restored payload is already present verbatim in the active-task `tool-result` message. `buildZone4Envelope` now skips echoing matching `restored_span` entries inside `<cairn_working_context>` as long as the unmasked `cairn_restore` tool output remains in the active task, eliminating double-injection token waste while keeping slash-command `/cairn restore` injection and post-mask fallback intact (backported from `@sayedhfatimi/pi-cairn`).
+
 ## 0.2.2 (2026-12-20)
 
 ### Documentation
