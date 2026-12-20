@@ -341,6 +341,86 @@ describe("projectOpenCodeContext", () => {
     expect(serialized).toContain("GEMINI_PIN: integer cents only");
     expect(serialized).toContain("Start Task 2");
   });
+
+  test("deduplicates cairn_restore tool-result archives from moving Zone 4 envelope", async () => {
+    const store = new OpenCodeStorageSessionStore(createMemoryStorage());
+    const clock = new ManualClock(30_000);
+    const manager = new CairnSessionManager({
+      store,
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+      clock,
+    });
+
+    const sid = "sess-restore-dedup";
+    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-4-6");
+    await session.updatePlan("Verify restore deduplication.", "Dedup test");
+
+    const task1History: SessionRequestMessage[] = [
+      userMsg("Audit task 1"),
+      assistantMsg("Found RECOVERY_TOKEN_999 in task 1."),
+    ];
+    const ev1 = makeEvent(sid, task1History);
+    const r1 = await projectOpenCodeContext({
+      session,
+      event: ev1,
+      cursor: await manager.loadCursor(sid),
+      options: {},
+      nowMs: clock.advance(1_000),
+    });
+    await manager.saveCursor(sid, r1.cursor);
+
+    const closed = await manager.closeAndAdvanceTask(sid, {
+      outcome: "completed",
+      stubLine: "Task 1: archived with RECOVERY_TOKEN_999",
+    });
+
+    // Turn 2a: user starts Task 2 (advances cursor past Task 1)
+    const task2PromptHistory: SessionRequestMessage[] = [
+      ...task1History,
+      userMsg("Recover task 1 token"),
+    ];
+    const ev2a = makeEvent(sid, task2PromptHistory);
+    const r2a = await projectOpenCodeContext({
+      session,
+      event: ev2a,
+      cursor: await manager.loadCursor(sid),
+      options: {},
+      nowMs: clock.advance(1_000),
+    });
+    await manager.saveCursor(sid, r2a.cursor);
+
+    // Turn 2b: model invokes cairn_restore -> verbatim restored content is in tool-result
+    const ref = asArchiveRef(closed.archiveRef);
+    const restoreId = await session.restore(ref);
+    const task2AfterRestoreHistory: SessionRequestMessage[] = [
+      ...task2PromptHistory,
+      assistantToolCallMsg("call-restore-1", "cairn_restore", {
+        archiveRef: ref,
+      }),
+      toolResultMsg(
+        "call-restore-1",
+        "cairn_restore",
+        `Restored ${ref} (restoreId=${restoreId}):\nFound RECOVERY_TOKEN_999 in task 1.`,
+      ),
+    ];
+    const ev2b = makeEvent(sid, task2AfterRestoreHistory);
+    const r2b = await projectOpenCodeContext({
+      session,
+      event: ev2b,
+      cursor: await manager.loadCursor(sid),
+      options: {},
+      nowMs: clock.advance(1_000),
+    });
+
+    expect(r2b.applied).toBe(true);
+    const serialized = JSON.stringify(ev2b.messages);
+    // Verbatim tool-result stays once at its immutable turn position
+    expect(serialized).toContain("RECOVERY_TOKEN_999");
+    // Moving Zone 4 envelope does NOT duplicate the restored archive
+    expect(serialized).not.toContain("[RESTORED ARCHIVE");
+    expect(serialized).not.toContain("<cairn_working_context>");
+  });
 });
 
 function asArchiveRef(value: string): ArchiveRef {

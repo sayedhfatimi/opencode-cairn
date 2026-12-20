@@ -293,6 +293,7 @@ export function renderCairnSystemParts(
 function buildZone4Envelope(
   projection: RequestProjection,
   advisories: readonly string[],
+  restoredRefsInToolResults: ReadonlySet<string>,
 ): string | null {
   const lines: string[] = [];
 
@@ -302,6 +303,11 @@ function buildZone4Envelope(
         `[ACTIVE PIN (in-place, ${entry.pinId}, ${entry.pinKind})]: ${entry.content}`,
       );
     } else if (entry.kind === "restored_span") {
+      // When restored via the cairn_restore tool, the verbatim content is already present
+      // at its immutable turn position inside the tool-result; skip duplicating it at the tail.
+      if (restoredRefsInToolResults.has(entry.archiveRef)) {
+        continue;
+      }
       lines.push(`[RESTORED ARCHIVE ${entry.archiveRef}]:`, entry.content);
     } else if (entry.kind === "provisional_proposal") {
       lines.push(
@@ -590,9 +596,31 @@ export async function projectOpenCodeContext(params: {
   }
   projectedMessages = applyMaskedToolOutputs(projectedMessages, maskedMap);
 
+  // Detect archiveRefs already returned verbatim by an unmasked cairn_restore tool-result
+  // in the active task so we never duplicate large archives into the moving Zone 4 tail.
+  const restoredRefsInToolResults = new Set<string>();
+  for (const msg of projectedMessages) {
+    if (msg.role !== "tool") continue;
+    for (const part of msg.content) {
+      if (part.type !== "tool-result") continue;
+      if (
+        part.name !== "cairn_restore" &&
+        !part.name.endsWith("_cairn_restore") &&
+        !part.name.endsWith(".cairn_restore")
+      ) {
+        continue;
+      }
+      const text = serializeToolResultValue(part.result);
+      const match = text.match(/^Restored (cairn:\/\/[^\s]+)/);
+      if (match?.[1]) {
+        restoredRefsInToolResults.add(match[1]);
+      }
+    }
+  }
+
   const envelope =
     projection !== null
-      ? buildZone4Envelope(projection, advisories)
+      ? buildZone4Envelope(projection, advisories, restoredRefsInToolResults)
       : advisories.length > 0
         ? advisories.join("\n")
         : null;
