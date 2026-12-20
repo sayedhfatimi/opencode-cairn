@@ -2,6 +2,27 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.3.0 (2026-12-20)
+
+### Features
+
+- **Upgraded to `@sayedhfatimi/cairn@^0.5.0` with snapshot checkpoints (`src/storage-store.ts`, `src/session-manager.ts`):** Implemented `loadEvents({ afterSeq })`, `loadSnapshot`, and monotonic `saveSnapshot` (`cairn:snapshot:<sessionId>`) over OpenCode's `ctx.storage`, with periodic `snapshotIntervalEvents: 25` checkpoints and full snapshot cleanup in `clearSession`.
+- **Lossless final-reply archival on `/cairn close` (`src/session-manager.ts`, `src/plugin.ts`):** Added a `fetchTrailingAssistantText` hook using `ctx.session.context({ sessionID })` so the closing task's final assistant reply is synced verbatim before `closeTask()` (guarded against empty tasks and `tool_exchange` preambles), and warned when pending proposals remain unapproved.
+- **Packaging (`package.json`):** Added `"engines": { "node": ">=18.0.0" }` and included `CHANGELOG.md` in `"files"`.
+
+### Fixed & Hardened
+
+- **Concurrency & lifecycle safety (`src/storage-store.ts`, `src/session-manager.ts`, `src/plugin.ts`, `src/commands.ts`, `src/tools.ts`):**
+  - Fixed `enqueue` queue-map memory leak in `OpenCodeStorageSessionStore` and added bounded 64-entry LRU session caching with `dispose()` wired to plugin teardown.
+  - Serialized all hooks, `/cairn` commands, and model tools per `sessionID` via FIFO `runExclusive`.
+  - Added fail-open `try/catch` guards on `context` and `compaction` hooks, zero-storage-write fast path when inactive, and read-only `inspect()` / `compaction` hooks (preserving in-place pins without calling `prepareRequest`).
+  - Pre-validated subcommands, arguments, empty tool inputs, trimmed `archiveRef`s, and `!hasActiveState()` before opening a session; fixed multiline `/cairn` argument parsing and prepended `system` into `prompt` in `createOpenCodeTextGenerator`.
+- **Context projection & protocol correctness (`src/projector.ts`):**
+  - Removed phantom `@opencode/ai/effect` type import; sanitized `SessionId` and `ToolCallId` segments (`/` → `_`); serialized `type: "content"` tool results; preserved `type: "error"` on masked error results.
+  - Handled history shrinkage (compaction/revert) cleanly with monotonic `TurnId`s (`nextTurnSeq`), fixed `pendingBoundaryAdvance` for both active and mid-session idle closes, skipped consecutive OpenCode control markers around `tool` results, unblocked mid-history aborted/unpaired tool calls while waiting on running/tail calls, and stopped double-counting trailing `user` turns.
+  - Switched `autoMask` to explicit Stage-1-only masking while preserving `ColdCacheAdvisory` across re-runs; preserved Zones 2–3, in-place pins, provisional proposals, and Stage-1 masks when `prepareRequest` returns blocked; merged `<cairn_working_context>` into trailing `user` messages to avoid consecutive `user` turns; deduplicated repeated `ArchiveRef` restores and suppressed intentionally masked `cairn_restore` tool outputs unless re-restored later.
+- **Docs & tests (`README.md`, `docs/usage.md`, `tests/hardening.test.ts`):** Updated proposal IDs, `minReclaimTokens: 2000`, `coldCacheMode`, and added regression tests covering all hardening fixes.
+
 ## 0.2.3 (2026-12-20)
 
 ### Fixed
