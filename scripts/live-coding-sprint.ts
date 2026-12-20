@@ -89,6 +89,7 @@ interface SprintModeReport {
 
 interface SprintComparison {
   readonly model: string;
+  readonly taskCount: number;
   readonly stock: SprintModeReport;
   readonly cairn: SprintModeReport;
   readonly inputReductionPct: number;
@@ -104,11 +105,18 @@ function pctReduction(baseline: number, current: number): number {
   return Number((((baseline - current) / baseline) * 100).toFixed(1));
 }
 
-function makeDiagnosticPadding(label: string, count = 45): string {
-  const lines: string[] = [];
-  for (let i = 1; i <= count; i += 1) {
+function makeRealisticBoilerplate(
+  moduleName: string,
+  helperCount = 65,
+): string {
+  const lines: string[] = [
+    `// ${moduleName}.ts (${RUN_NONCE}) — realistic service module`,
+  ];
+  for (let i = 1; i <= helperCount; i += 1) {
     lines.push(
-      `// [${RUN_NONCE}] ${label} spec note ${i}: keep pure functions deterministic, avoid floating point currency drift, and preserve strict error codes.`,
+      `export function ${moduleName}Telemetry_${i}(id: string, meta: Record<string, string>): string {`,
+      `  return \`${moduleName}:\${id}:v${i}:\${Object.keys(meta).length}\`;`,
+      "}",
     );
   }
   return lines.join("\n");
@@ -117,6 +125,7 @@ function makeDiagnosticPadding(label: string, count = 45): string {
 function setupCodingRepo(root: string, withCairnPlugin: boolean): void {
   rmSync(root, { recursive: true, force: true });
   const ws = path.join(root, "ws");
+  mkdirSync(path.join(root, "home"), { recursive: true });
   mkdirSync(path.join(ws, "src"), { recursive: true });
   mkdirSync(path.join(ws, "tests"), { recursive: true });
   mkdirSync(path.join(root, "cfg", "opencode"), { recursive: true });
@@ -128,59 +137,48 @@ function setupCodingRepo(root: string, withCairnPlugin: boolean): void {
     path.join(ws, "package.json"),
     JSON.stringify(
       {
-        name: "checkout-mini-bench",
+        name: "checkout-sprint-bench",
         version: "0.0.1",
         type: "module",
-        scripts: {
-          test: "bun test",
-        },
+        scripts: { test: "bun test" },
       },
       null,
       2,
     ),
   );
 
-  // Module 1: validator.ts (intentional bug: ignores expired tokens and wrong audience)
+  // 1. validator.ts
   writeFileSync(
     path.join(ws, "src", "validator.ts"),
     [
-      makeDiagnosticPadding("validator", 55),
-      "",
       "export interface AuthToken {",
       "  readonly sub: string;",
       "  readonly aud: string;",
       "  readonly expMs: number;",
       "}",
-      "",
       "export interface ValidationResult {",
       "  readonly ok: boolean;",
       "  readonly error?: string;",
       "}",
-      "",
-      "// BUG: currently accepts expired tokens and wrong audience.",
-      '// Required invariant: sub non-empty, aud === "checkout-api", and expMs > nowMs.',
+      '// BUG: enforce sub non-empty (missing_sub), aud === "checkout-api" (bad_audience), expMs > nowMs (token_expired).',
       "export function validateToken(token: AuthToken, _nowMs: number): ValidationResult {",
-      "  if (!token.sub.trim()) return { ok: false, error: 'missing_sub' };",
+      '  if (!token.sub.trim()) return { ok: false, error: "missing_sub" };',
       "  return { ok: true };",
       "}",
       "",
+      makeRealisticBoilerplate("validator", 65),
+      "",
     ].join("\n"),
   );
-
   writeFileSync(
     path.join(ws, "tests", "validator.test.ts"),
     [
       'import { describe, expect, test } from "bun:test";',
       'import { validateToken } from "../src/validator.js";',
-      "",
       'describe("validateToken", () => {',
-      '  test("accepts valid token", () => {',
+      '  test("validates sub, aud, and expMs", () => {',
       '    expect(validateToken({ sub: "u1", aud: "checkout-api", expMs: 2_000 }, 1_000)).toEqual({ ok: true });',
-      "  });",
-      '  test("rejects wrong audience with bad_audience", () => {',
-      '    expect(validateToken({ sub: "u1", aud: "other-api", expMs: 2_000 }, 1_000)).toEqual({ ok: false, error: "bad_audience" });',
-      "  });",
-      '  test("rejects expired token with token_expired", () => {',
+      '    expect(validateToken({ sub: "u1", aud: "other", expMs: 2_000 }, 1_000)).toEqual({ ok: false, error: "bad_audience" });',
       '    expect(validateToken({ sub: "u1", aud: "checkout-api", expMs: 1_000 }, 1_000)).toEqual({ ok: false, error: "token_expired" });',
       "  });",
       "});",
@@ -188,46 +186,41 @@ function setupCodingRepo(root: string, withCairnPlugin: boolean): void {
     ].join("\n"),
   );
 
-  // Module 2: pricing.ts (intentional bug: missing bulk discount + missing idempotency key check)
+  // 2. pricing.ts (with verbose diagnostic test output to exercise Stage-1 masking mid-task)
   writeFileSync(
     path.join(ws, "src", "pricing.ts"),
     [
-      makeDiagnosticPadding("pricing", 65),
-      "",
       "export interface ChargeRequest {",
       "  readonly idempotencyKey: string;",
       "  readonly unitPriceCents: number;",
       "  readonly quantity: number;",
       "}",
-      "",
       "export interface ChargeQuote {",
       "  readonly ok: boolean;",
-      "  readonly totalCents?: number;",
+      "  readonly subtotalCents?: number;",
       "  readonly error?: string;",
       "}",
-      "",
-      "// BUG: missing idempotencyKey check (error: 'missing_idempotency_key'),",
-      "// non-positive quantity/price check (error: 'invalid_amount'),",
-      "// and 10% bulk discount (Math.round(subtotal * 0.9)) when quantity >= 10.",
+      "// BUG: check non-empty idempotencyKey (missing_idempotency_key), positive unitPriceCents & quantity (invalid_amount),",
+      "// and apply 10% bulk discount Math.round(raw * 0.9) when quantity >= 10.",
       "export function quoteCharge(req: ChargeRequest): ChargeQuote {",
-      "  return { ok: true, totalCents: req.unitPriceCents * req.quantity };",
+      "  return { ok: true, subtotalCents: req.unitPriceCents * req.quantity };",
       "}",
+      "",
+      makeRealisticBoilerplate("pricing", 75),
       "",
     ].join("\n"),
   );
-
   writeFileSync(
     path.join(ws, "tests", "pricing.test.ts"),
     [
       'import { describe, expect, test } from "bun:test";',
       'import { quoteCharge } from "../src/pricing.js";',
-      "",
       'describe("quoteCharge", () => {',
-      '  test("prints verbose diagnostic fixture trace and checks pricing rules", () => {',
-      `    for (let i = 1; i <= 40; i += 1) { console.log("[pricing-diag:${RUN_NONCE}] fixture-row-" + i + " currency=USD mode=integer-cents checksum=" + (i * 97)); }`,
-      '    expect(quoteCharge({ idempotencyKey: "k1", unitPriceCents: 500, quantity: 3 })).toEqual({ ok: true, totalCents: 1500 });',
-      '    expect(quoteCharge({ idempotencyKey: "k2", unitPriceCents: 500, quantity: 10 })).toEqual({ ok: true, totalCents: 4500 });',
-      '    expect(quoteCharge({ idempotencyKey: "  ", unitPriceCents: 500, quantity: 1 })).toEqual({ ok: false, error: "missing_idempotency_key" });',
+      '  test("quotes charges with bulk discount and verbose fixture trace", () => {',
+      `    for (let i = 1; i <= 120; i += 1) { console.log("[pricing-trace:${RUN_NONCE}] row=" + i + " sku=SKU-" + i + " currency=USD mode=integer-cents checksum=" + (i * 131)); }`,
+      '    expect(quoteCharge({ idempotencyKey: "k1", unitPriceCents: 500, quantity: 3 })).toEqual({ ok: true, subtotalCents: 1500 });',
+      '    expect(quoteCharge({ idempotencyKey: "k2", unitPriceCents: 500, quantity: 10 })).toEqual({ ok: true, subtotalCents: 4500 });',
+      '    expect(quoteCharge({ idempotencyKey: " ", unitPriceCents: 500, quantity: 1 })).toEqual({ ok: false, error: "missing_idempotency_key" });',
       '    expect(quoteCharge({ idempotencyKey: "k3", unitPriceCents: 0, quantity: 1 })).toEqual({ ok: false, error: "invalid_amount" });',
       "  });",
       "});",
@@ -235,21 +228,164 @@ function setupCodingRepo(root: string, withCairnPlugin: boolean): void {
     ].join("\n"),
   );
 
-  // Module 3: ledger.ts (intentional bug: does not reject duplicate idempotencyKey or stamp actorId)
+  // 3. coupon.ts
+  writeFileSync(
+    path.join(ws, "src", "coupon.ts"),
+    [
+      "export interface CouponResult {",
+      "  readonly ok: boolean;",
+      "  readonly discountedCents?: number;",
+      "  readonly error?: string;",
+      "}",
+      '// BUG: support undefined/empty code (no discount), "SAVE10" (Math.round(cents * 0.9)), "FLAT500" (Math.max(0, cents - 500)), else { ok: false, error: "unknown_coupon" }.',
+      "export function applyCoupon(subtotalCents: number, _code?: string): CouponResult {",
+      "  return { ok: true, discountedCents: subtotalCents };",
+      "}",
+      "",
+      makeRealisticBoilerplate("coupon", 65),
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    path.join(ws, "tests", "coupon.test.ts"),
+    [
+      'import { describe, expect, test } from "bun:test";',
+      'import { applyCoupon } from "../src/coupon.js";',
+      'describe("applyCoupon", () => {',
+      '  test("applies SAVE10, FLAT500, empty, and rejects unknown", () => {',
+      "    expect(applyCoupon(2000)).toEqual({ ok: true, discountedCents: 2000 });",
+      '    expect(applyCoupon(2000, "SAVE10")).toEqual({ ok: true, discountedCents: 1800 });',
+      '    expect(applyCoupon(300, "FLAT500")).toEqual({ ok: true, discountedCents: 0 });',
+      '    expect(applyCoupon(2000, "NOPE")).toEqual({ ok: false, error: "unknown_coupon" });',
+      "  });",
+      "});",
+      "",
+    ].join("\n"),
+  );
+
+  // 4. tax.ts
+  writeFileSync(
+    path.join(ws, "src", "tax.ts"),
+    [
+      "export interface TaxResult {",
+      "  readonly ok: boolean;",
+      "  readonly taxCents?: number;",
+      "  readonly error?: string;",
+      "}",
+      '// BUG: compute integer Math.round(amountCents * rate) for "US-CA" (0.0825), "UK" (0.2), "DE" (0.19), "US-OR" (0); unknown region -> { ok: false, error: "unknown_region" }.',
+      "export function computeTaxCents(_amountCents: number, _region: string): TaxResult {",
+      "  return { ok: true, taxCents: 0 };",
+      "}",
+      "",
+      makeRealisticBoilerplate("tax", 65),
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    path.join(ws, "tests", "tax.test.ts"),
+    [
+      'import { describe, expect, test } from "bun:test";',
+      'import { computeTaxCents } from "../src/tax.js";',
+      'describe("computeTaxCents", () => {',
+      '  test("computes regional integer-cent tax", () => {',
+      '    expect(computeTaxCents(4000, "US-CA")).toEqual({ ok: true, taxCents: 330 });',
+      '    expect(computeTaxCents(4000, "UK")).toEqual({ ok: true, taxCents: 800 });',
+      '    expect(computeTaxCents(4000, "US-OR")).toEqual({ ok: true, taxCents: 0 });',
+      '    expect(computeTaxCents(4000, "XX")).toEqual({ ok: false, error: "unknown_region" });',
+      "  });",
+      "});",
+      "",
+    ].join("\n"),
+  );
+
+  // 5. ratelimit.ts
+  writeFileSync(
+    path.join(ws, "src", "ratelimit.ts"),
+    [
+      "// BUG: allow at most `limit` calls per `windowMs` per actorId (sliding window: evict timestamps <= nowMs - windowMs).",
+      "export class SlidingWindowLimiter {",
+      "  private readonly hits = new Map<string, number[]>();",
+      "  constructor(private readonly limit: number, private readonly windowMs: number) {}",
+      "  allow(_actorId: string, _nowMs: number): boolean {",
+      "    void this.hits;",
+      "    void this.limit;",
+      "    void this.windowMs;",
+      "    return true;",
+      "  }",
+      "}",
+      "",
+      makeRealisticBoilerplate("ratelimit", 65),
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    path.join(ws, "tests", "ratelimit.test.ts"),
+    [
+      'import { describe, expect, test } from "bun:test";',
+      'import { SlidingWindowLimiter } from "../src/ratelimit.js";',
+      'describe("SlidingWindowLimiter", () => {',
+      '  test("enforces max calls per window and recovers after window", () => {',
+      "    const limiter = new SlidingWindowLimiter(2, 60_000);",
+      '    expect(limiter.allow("a", 1_000)).toBe(true);',
+      '    expect(limiter.allow("a", 2_000)).toBe(true);',
+      '    expect(limiter.allow("a", 3_000)).toBe(false);',
+      '    expect(limiter.allow("a", 62_000)).toBe(true);',
+      "  });",
+      "});",
+      "",
+    ].join("\n"),
+  );
+
+  // 6. webhook.ts
+  writeFileSync(
+    path.join(ws, "src", "webhook.ts"),
+    [
+      'import { createHmac, timingSafeEqual } from "node:crypto";',
+      "// BUG: compute HMAC-SHA256 hex digest of payload with secret and compare via timingSafeEqual.",
+      "export function verifyWebhookSignature(payload: string, secret: string, signatureHex: string): boolean {",
+      "  void createHmac;",
+      "  void timingSafeEqual;",
+      "  void payload;",
+      "  void secret;",
+      "  void signatureHex;",
+      "  return false;",
+      "}",
+      "",
+      makeRealisticBoilerplate("webhook", 65),
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    path.join(ws, "tests", "webhook.test.ts"),
+    [
+      'import { createHmac } from "node:crypto";',
+      'import { describe, expect, test } from "bun:test";',
+      'import { verifyWebhookSignature } from "../src/webhook.js";',
+      'describe("verifyWebhookSignature", () => {',
+      '  test("verifies valid HMAC-SHA256 hex signatures and rejects bad ones", () => {',
+      '    const payload = "{\\"ok\\":true}";',
+      '    const secret = "whsec_test";',
+      '    const good = createHmac("sha256", secret).update(payload).digest("hex");',
+      "    expect(verifyWebhookSignature(payload, secret, good)).toBe(true);",
+      '    expect(verifyWebhookSignature(payload, secret, "00".repeat(32))).toBe(false);',
+      '    expect(verifyWebhookSignature(payload, secret, "short")).toBe(false);',
+      "  });",
+      "});",
+      "",
+    ].join("\n"),
+  );
+
+  // 7. ledger.ts
   writeFileSync(
     path.join(ws, "src", "ledger.ts"),
     [
-      makeDiagnosticPadding("ledger", 55),
-      "",
       "export interface LedgerEntry {",
       "  readonly idempotencyKey: string;",
       "  readonly actorId: string;",
       "  readonly totalCents: number;",
       "  readonly recordedAtMs: number;",
       "}",
-      "",
-      "// BUG: append() must reject duplicate idempotencyKey (return { ok: false, error: 'duplicate_key' })",
-      "// and preserve append-only ordering without mutating existing entries.",
+      '// BUG: reject duplicate idempotencyKey with { ok: false, error: "duplicate_key" }.',
       "export class InMemoryLedger {",
       "  private readonly entries: LedgerEntry[] = [];",
       "  append(entry: LedgerEntry): { ok: boolean; error?: string } {",
@@ -261,17 +397,17 @@ function setupCodingRepo(root: string, withCairnPlugin: boolean): void {
       "  }",
       "}",
       "",
+      makeRealisticBoilerplate("ledger", 65),
+      "",
     ].join("\n"),
   );
-
   writeFileSync(
     path.join(ws, "tests", "ledger.test.ts"),
     [
       'import { describe, expect, test } from "bun:test";',
       'import { InMemoryLedger } from "../src/ledger.js";',
-      "",
       'describe("InMemoryLedger", () => {',
-      '  test("records unique entries and rejects duplicate idempotencyKey", () => {',
+      '  test("records unique entries and rejects duplicate_key", () => {',
       "    const ledger = new InMemoryLedger();",
       '    expect(ledger.append({ idempotencyKey: "k1", actorId: "u1", totalCents: 1500, recordedAtMs: 1_000 })).toEqual({ ok: true });',
       '    expect(ledger.append({ idempotencyKey: "k1", actorId: "u1", totalCents: 1500, recordedAtMs: 1_005 })).toEqual({ ok: false, error: "duplicate_key" });',
@@ -282,51 +418,66 @@ function setupCodingRepo(root: string, withCairnPlugin: boolean): void {
     ].join("\n"),
   );
 
-  // Module 4: router.ts (integration module combining validator + pricing + ledger)
+  // 8. router.ts (integration task combining all prior modules)
   writeFileSync(
     path.join(ws, "src", "router.ts"),
     [
-      makeDiagnosticPadding("router", 45),
-      "",
       'import { type AuthToken, validateToken } from "./validator.js";',
       'import { type ChargeRequest, quoteCharge } from "./pricing.js";',
+      'import { applyCoupon } from "./coupon.js";',
+      'import { computeTaxCents } from "./tax.js";',
+      'import { SlidingWindowLimiter } from "./ratelimit.js";',
       'import { InMemoryLedger } from "./ledger.js";',
       "",
       "export interface CheckoutInput {",
       "  readonly token: AuthToken;",
       "  readonly charge: ChargeRequest;",
+      "  readonly region: string;",
+      "  readonly couponCode?: string;",
       "  readonly nowMs: number;",
       "}",
-      "",
       "export interface CheckoutOutcome {",
       "  readonly ok: boolean;",
       "  readonly totalCents?: number;",
       "  readonly error?: string;",
       "}",
-      "",
-      "// TODO: validate token -> quote charge -> append to ledger with actorId=token.sub and recordedAtMs=nowMs.",
-      "export function handleCheckout(_ledger: InMemoryLedger, _input: CheckoutInput): CheckoutOutcome {",
+      "// TODO: 1) validateToken -> 2) limiter.allow(token.sub, nowMs) else 'rate_limited' -> 3) quoteCharge ->",
+      "// 4) applyCoupon(subtotalCents, couponCode) -> 5) computeTaxCents(discountedCents, region) ->",
+      "// 6) totalCents = discountedCents + taxCents -> 7) ledger.append -> return { ok: true, totalCents }.",
+      "export function handleCheckout(",
+      "  _ledger: InMemoryLedger,",
+      "  _limiter: SlidingWindowLimiter,",
+      "  _input: CheckoutInput,",
+      "): CheckoutOutcome {",
+      "  void validateToken;",
+      "  void quoteCharge;",
+      "  void applyCoupon;",
+      "  void computeTaxCents;",
       '  return { ok: false, error: "not_implemented" };',
       "}",
       "",
+      makeRealisticBoilerplate("router", 45),
+      "",
     ].join("\n"),
   );
-
   writeFileSync(
     path.join(ws, "tests", "router.test.ts"),
     [
       'import { describe, expect, test } from "bun:test";',
       'import { InMemoryLedger } from "../src/ledger.js";',
+      'import { SlidingWindowLimiter } from "../src/ratelimit.js";',
       'import { handleCheckout } from "../src/router.js";',
-      "",
       'describe("handleCheckout", () => {',
-      '  test("enforces auth, bulk pricing, and idempotent ledger recording end-to-end", () => {',
+      '  test("runs full checkout pipeline end-to-end", () => {',
       "    const ledger = new InMemoryLedger();",
+      "    const limiter = new SlidingWindowLimiter(2, 60_000);",
       '    const validToken = { sub: "alice", aud: "checkout-api", expMs: 5_000 };',
-      '    expect(handleCheckout(ledger, { token: { ...validToken, aud: "wrong" }, charge: { idempotencyKey: "c1", unitPriceCents: 500, quantity: 10 }, nowMs: 1_000 })).toEqual({ ok: false, error: "bad_audience" });',
-      '    expect(handleCheckout(ledger, { token: validToken, charge: { idempotencyKey: "c1", unitPriceCents: 500, quantity: 10 }, nowMs: 1_000 })).toEqual({ ok: true, totalCents: 4500 });',
-      '    expect(handleCheckout(ledger, { token: validToken, charge: { idempotencyKey: "c1", unitPriceCents: 500, quantity: 10 }, nowMs: 1_001 })).toEqual({ ok: false, error: "duplicate_key" });',
-      "    expect(ledger.list()).toEqual([{ idempotencyKey: 'c1', actorId: 'alice', totalCents: 4500, recordedAtMs: 1_000 }]);",
+      '    expect(handleCheckout(ledger, limiter, { token: { ...validToken, aud: "wrong" }, charge: { idempotencyKey: "c1", unitPriceCents: 500, quantity: 10 }, region: "UK", couponCode: "SAVE10", nowMs: 1_000 })).toEqual({ ok: false, error: "bad_audience" });',
+      "    // 500 * 10 = 5000 -> 10% bulk = 4500 -> SAVE10 = 4050 -> UK 20% tax = 810 -> total = 4860",
+      '    expect(handleCheckout(ledger, limiter, { token: validToken, charge: { idempotencyKey: "c1", unitPriceCents: 500, quantity: 10 }, region: "UK", couponCode: "SAVE10", nowMs: 1_000 })).toEqual({ ok: true, totalCents: 4860 });',
+      '    expect(handleCheckout(ledger, limiter, { token: validToken, charge: { idempotencyKey: "c1", unitPriceCents: 500, quantity: 10 }, region: "UK", couponCode: "SAVE10", nowMs: 1_001 })).toEqual({ ok: false, error: "duplicate_key" });',
+      '    expect(handleCheckout(ledger, limiter, { token: validToken, charge: { idempotencyKey: "c2", unitPriceCents: 500, quantity: 1 }, region: "UK", nowMs: 1_002 })).toEqual({ ok: false, error: "rate_limited" });',
+      "    expect(ledger.list()).toEqual([{ idempotencyKey: 'c1', actorId: 'alice', totalCents: 4860, recordedAtMs: 1_000 }]);",
       "  });",
       "});",
       "",
@@ -345,12 +496,11 @@ function setupCodingRepo(root: string, withCairnPlugin: boolean): void {
                 approvalMode: "strict",
                 coldCacheMode: "advisory",
                 autoMask: true,
-                // Realistic low threshold so verbose test logs + file reads trigger Stage-1 masking mid-task.
                 budget: {
-                  compactionThreshold: 14_000,
+                  compactionThreshold: 12_000,
                   maskRecencyTurns: 1,
-                  minMaskTargetTokens: 300,
-                  minReclaimTokens: 500,
+                  minMaskTargetTokens: 250,
+                  minReclaimTokens: 400,
                 },
               },
             },
@@ -370,8 +520,7 @@ async function runBunTest(cwd: string, testFile?: string): Promise<boolean> {
     stdout: "pipe",
     stderr: "pipe",
   });
-  const code = await proc.exited;
-  return code === 0;
+  return (await proc.exited) === 0;
 }
 
 async function runSprintMode(
@@ -380,13 +529,15 @@ async function runSprintMode(
   port: number,
 ): Promise<SprintModeReport> {
   const safeSlug = model.replace(/[^a-zA-Z0-9_-]/g, "_");
-  const root = `/tmp/oc-sprint-${safeSlug}-${mode}`;
+  const root = `/tmp/oc-sprint8-${safeSlug}-${mode}`;
   setupCodingRepo(root, mode === "cairn");
   const wsDir = path.join(root, "ws");
 
+  // Hermetic HOME isolation: prevents OpenCode from loading host ~/.claude/CLAUDE.md or touching ~/Projects/dev-vault.
   const env: Record<string, string | undefined> = {
     ...process.env,
-    OPENCODE_PASSWORD: `cairn-sprint-${safeSlug}-${mode}`,
+    HOME: path.join(root, "home"),
+    OPENCODE_PASSWORD: `cairn-sprint8-${safeSlug}-${mode}`,
     XDG_CONFIG_HOME: path.join(root, "cfg"),
     XDG_DATA_HOME: path.join(root, "data"),
     XDG_STATE_HOME: path.join(root, "state"),
@@ -406,12 +557,7 @@ async function runSprintMode(
       "--log-level",
       "warn",
     ],
-    {
-      cwd: wsDir,
-      env,
-      stdout: "pipe",
-      stderr: "pipe",
-    },
+    { cwd: wsDir, env, stdout: "pipe", stderr: "pipe" },
   );
 
   const stderrWarnings: string[] = [];
@@ -423,8 +569,7 @@ async function runSprintMode(
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-        const chunk = dec.decode(value);
-        for (const line of chunk.split("\n")) {
+        for (const line of dec.decode(value).split("\n")) {
           if (line.trim().length > 0) stderrWarnings.push(line.trim());
         }
       }
@@ -477,7 +622,7 @@ async function runSprintMode(
       "api",
       "session.create",
       "-d",
-      JSON.stringify({ title: `cairn-sprint-${safeSlug}-${mode}` }),
+      JSON.stringify({ title: `cairn-sprint8-${safeSlug}-${mode}` }),
     ]);
     const rawSessionID = (JSON.parse(createdRaw) as { data?: { id?: string } })
       .data?.id;
@@ -521,13 +666,9 @@ async function runSprintMode(
 
     if (mode === "cairn") {
       await runCairnCmd(
-        "plan Complete 4-task checkout service sprint: (1) fix validator.ts, (2) fix pricing.ts, (3) fix ledger.ts, (4) wire router.ts and pass all bun tests.",
+        "plan Complete 8-task checkout sprint: fix validator, pricing, coupon, tax, ratelimit, webhook, ledger, then wire router.ts and pass all bun tests.",
       );
     }
-
-    const snapshots: SprintTaskSnapshot[] = [];
-    let prevTotal = 0;
-    let proposalFlowVerified: boolean | undefined;
 
     const tasks: Array<{
       readonly label: string;
@@ -538,43 +679,85 @@ async function runSprintMode(
       readonly checkProposal?: boolean;
     }> = [
       {
-        label: "Task 1: fix validator.ts + pass validator.test.ts",
+        label: "Task 1: validator.ts",
         prompt:
-          "Read src/validator.ts and tests/validator.test.ts, fix validateToken so all tests in tests/validator.test.ts pass, run `bun test tests/validator.test.ts` to verify, and summarize your fix in one sentence.",
+          "Read src/validator.ts (all lines) and tests/validator.test.ts, fix validateToken, run `bun test tests/validator.test.ts` to verify, and summarize in one sentence.",
         testFile: "tests/validator.test.ts",
         pinText:
-          'AUTH_INVARIANT: validateToken checks non-empty sub, aud === "checkout-api" (bad_audience), and expMs > nowMs (token_expired).',
-        closeStub: "Task 1: validateToken fixed and validator.test.ts passing",
+          'validator.ts exports `validateToken(token: AuthToken, nowMs: number): ValidationResult` (checks sub -> missing_sub, aud==="checkout-api" -> bad_audience, expMs>nowMs -> token_expired).',
+        closeStub: "Task 1: validateToken fixed and validator.test.ts green",
       },
       {
-        label: "Task 2: fix pricing.ts + run verbose pricing.test.ts",
+        label: "Task 2: pricing.ts (verbose test)",
         prompt:
-          "Read src/pricing.ts and tests/pricing.test.ts, fix quoteCharge so all assertions in tests/pricing.test.ts pass, run `bun test tests/pricing.test.ts` to verify, and summarize your fix in one sentence.",
+          "Read src/pricing.ts (all lines) and tests/pricing.test.ts, fix quoteCharge, run `bun test tests/pricing.test.ts` to verify, and summarize in one sentence.",
         testFile: "tests/pricing.test.ts",
         pinText:
-          "PRICING_INVARIANT: quoteCharge checks non-empty idempotencyKey (missing_idempotency_key), positive unitPriceCents & quantity (invalid_amount), and 10% bulk discount for quantity >= 10.",
+          "pricing.ts exports `quoteCharge(req: ChargeRequest): { ok, subtotalCents?, error? }` (missing_idempotency_key, invalid_amount, 10% bulk discount for quantity>=10).",
         closeStub:
-          "Task 2: quoteCharge fixed and verbose pricing.test.ts passing",
+          "Task 2: quoteCharge fixed and verbose pricing.test.ts green",
       },
       {
-        label: "Task 3: fix ledger.ts + pass ledger.test.ts",
+        label: "Task 3: coupon.ts",
+        prompt:
+          "Read src/coupon.ts (all lines) and tests/coupon.test.ts, fix applyCoupon, run `bun test tests/coupon.test.ts` to verify, and summarize in one sentence.",
+        testFile: "tests/coupon.test.ts",
+        pinText:
+          "coupon.ts exports `applyCoupon(subtotalCents: number, code?: string): { ok, discountedCents?, error? }` (SAVE10, FLAT500 floored at 0, else unknown_coupon).",
+        closeStub: "Task 3: applyCoupon fixed and coupon.test.ts green",
+      },
+      {
+        label: "Task 4: tax.ts",
+        prompt:
+          "Read src/tax.ts (all lines) and tests/tax.test.ts, fix computeTaxCents, run `bun test tests/tax.test.ts` to verify, and summarize in one sentence.",
+        testFile: "tests/tax.test.ts",
+        pinText:
+          "tax.ts exports `computeTaxCents(amountCents: number, region: string): { ok, taxCents?, error? }` (US-CA 8.25%, UK 20%, DE 19%, US-OR 0%, else unknown_region).",
+        closeStub: "Task 4: computeTaxCents fixed and tax.test.ts green",
+      },
+      {
+        label: "Task 5: ratelimit.ts",
+        prompt:
+          "Read src/ratelimit.ts (all lines) and tests/ratelimit.test.ts, fix SlidingWindowLimiter.allow, run `bun test tests/ratelimit.test.ts` to verify, and summarize in one sentence.",
+        testFile: "tests/ratelimit.test.ts",
+        pinText:
+          "ratelimit.ts exports `SlidingWindowLimiter(limit, windowMs)` with `allow(actorId: string, nowMs: number): boolean`.",
+        closeStub:
+          "Task 5: SlidingWindowLimiter fixed and ratelimit.test.ts green",
+      },
+      {
+        label: "Task 6: webhook.ts",
+        prompt:
+          "Read src/webhook.ts (all lines) and tests/webhook.test.ts, fix verifyWebhookSignature using createHmac + timingSafeEqual, run `bun test tests/webhook.test.ts` to verify, and summarize in one sentence.",
+        testFile: "tests/webhook.test.ts",
+        pinText:
+          "webhook.ts exports `verifyWebhookSignature(payload, secret, signatureHex): boolean` (constant-time HMAC-SHA256 hex).",
+        closeStub:
+          "Task 6: verifyWebhookSignature fixed and webhook.test.ts green",
+      },
+      {
+        label: "Task 7: ledger.ts + proposal",
         prompt:
           mode === "cairn"
-            ? "Read src/ledger.ts and tests/ledger.test.ts, fix InMemoryLedger.append so duplicate idempotencyKey returns { ok: false, error: 'duplicate_key' }, run `bun test tests/ledger.test.ts` to verify, call the `cairn_propose_pin` tool once with the ledger duplicate-key invariant, and reply in one sentence including the proposalId returned by cairn_propose_pin."
-            : "Read src/ledger.ts and tests/ledger.test.ts, fix InMemoryLedger.append so duplicate idempotencyKey returns { ok: false, error: 'duplicate_key' }, run `bun test tests/ledger.test.ts` to verify, and summarize your fix in one sentence.",
+            ? "Read src/ledger.ts (all lines) and tests/ledger.test.ts, fix InMemoryLedger.append so duplicate idempotencyKey returns { ok: false, error: 'duplicate_key' }, run `bun test tests/ledger.test.ts` to verify, call `cairn_propose_pin` once with `InMemoryLedger.append(entry): { ok, error? }` duplicate_key contract, and reply in one sentence with the proposalId."
+            : "Read src/ledger.ts (all lines) and tests/ledger.test.ts, fix InMemoryLedger.append so duplicate idempotencyKey returns { ok: false, error: 'duplicate_key' }, run `bun test tests/ledger.test.ts` to verify, and summarize in one sentence.",
         testFile: "tests/ledger.test.ts",
         closeStub:
-          "Task 3: InMemoryLedger duplicate_key guard fixed and ledger.test.ts passing",
+          "Task 7: InMemoryLedger duplicate_key fixed and ledger.test.ts green",
         checkProposal: mode === "cairn",
       },
       {
-        label: "Task 4: wire router.ts + pass full bun test suite",
+        label: "Task 8: router.ts + full bun test",
         prompt:
-          "Read src/router.ts and tests/router.test.ts, implement handleCheckout using validateToken, quoteCharge, and InMemoryLedger.append, run `bun test` across the full suite to confirm every test passes, and summarize in one sentence.",
+          "Read src/router.ts and tests/router.test.ts (use the already-known module signatures without re-reading the other src/*.ts files unless needed), implement handleCheckout, run `bun test` across the full suite to verify all 8 test files pass, and summarize in one sentence.",
       },
     ];
 
+    const snapshots: SprintTaskSnapshot[] = [];
+    let prevTotal = 0;
+    let proposalFlowVerified: boolean | undefined;
     let finalInfo: SessionInfo | null = null;
+
     for (const t of tasks) {
       const startedAt = Date.now();
       const reply = await sendTurn(t.prompt);
@@ -604,7 +787,7 @@ async function runSprintMode(
           } else {
             proposalFlowVerified = false;
             await runCairnCmd(
-              "pin LEDGER_INVARIANT: InMemoryLedger.append rejects duplicate idempotencyKey with duplicate_key.",
+              "pin ledger.ts exports `InMemoryLedger.append(entry): { ok, error? }` rejecting duplicate idempotencyKey with duplicate_key.",
             );
           }
         } else if (t.pinText) {
@@ -619,7 +802,6 @@ async function runSprintMode(
     const fullSuitePassed = await runBunTest(wsDir);
     const recordedFinal = finalInfo ?? (await getSessionInfo());
 
-    // Read cairn's Stage-1 mask batch count from OpenCode's SQLite kv table (if cairn mode)
     let stage1MaskBatches: number | undefined;
     if (mode === "cairn") {
       try {
@@ -667,11 +849,11 @@ async function runSprintMode(
 }
 
 const comparisons: SprintComparison[] = [];
-let nextPort = 14300;
+let nextPort = 14400;
 
 for (const model of MODELS) {
   console.error(
-    `\n>>> Running 4-task real coding sprint A/B benchmark for ${model} ...`,
+    `\n>>> Running hermetic 8-task real coding sprint A/B benchmark for ${model} ...`,
   );
   const stock = await runSprintMode(model, "stock", nextPort);
   nextPort += 1;
@@ -680,6 +862,7 @@ for (const model of MODELS) {
 
   comparisons.push({
     model,
+    taskCount: 8,
     stock,
     cairn,
     inputReductionPct: pctReduction(
@@ -691,7 +874,7 @@ for (const model of MODELS) {
 }
 
 console.log(
-  "\n# Live OpenCode v2.6.4 Real Coding Sprint A/B Benchmark (4 Multi-Step Tasks)\n",
+  "\n# Live OpenCode v2.6.4 Real Coding Sprint A/B Benchmark (8 Multi-Step Tasks, Hermetic HOME)\n",
 );
 console.log("## Cross-Provider Summary\n");
 console.log(

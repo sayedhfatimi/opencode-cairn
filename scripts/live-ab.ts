@@ -175,6 +175,7 @@ function makeBigSourceFile(mod: ModuleSpec): string {
 
 function setupScratchWorkspace(root: string, withCairnPlugin: boolean): void {
   rmSync(root, { recursive: true, force: true });
+  mkdirSync(path.join(root, "home"), { recursive: true });
   mkdirSync(path.join(root, "ws", "src"), { recursive: true });
   mkdirSync(path.join(root, "cfg", "opencode"), { recursive: true });
   mkdirSync(path.join(root, "data"), { recursive: true });
@@ -223,6 +224,7 @@ async function runMode(
 
   const env: Record<string, string | undefined> = {
     ...process.env,
+    HOME: path.join(root, "home"),
     OPENCODE_PASSWORD: `cairn-ab-${safeSlug}-${mode}`,
     XDG_CONFIG_HOME: path.join(root, "cfg"),
     XDG_DATA_HOME: path.join(root, "data"),

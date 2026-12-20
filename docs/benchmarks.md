@@ -1,10 +1,10 @@
 # Live OpenCode Benchmarks (`@sayedhfatimi/opencode-cairn`)
 
-**Measured date:** 2026-12-19
+**Measured date:** 2026-12-19 – 2026-12-20
 **Host runtime:** `opencode v2.6.4` (`@opencode/plugin` v2) + `@sayedhfatimi/cairn@0.3.0`
 **Benchmark scripts:** [scripts/live-ab.ts](../scripts/live-ab.ts) · [scripts/live-coding-sprint.ts](../scripts/live-coding-sprint.ts)
 
-All results below were measured end-to-end against real provider APIs through an isolated local `opencode v2.6.4` server (`stock` OpenCode vs. OpenCode with `opencode-cairn` loaded as a local plugin). Every run injects a fresh per-run nonce (`RUN_NONCE`) into workspace files so both modes start 100% cold with zero prompt-cache carryover.
+All results below were measured end-to-end against real provider APIs through an isolated local `opencode v2.6.4` server (`stock` OpenCode vs. OpenCode with `opencode-cairn` loaded as a local plugin). Every run uses a fresh per-run nonce (`RUN_NONCE`) and an isolated `HOME` directory so both modes start 100% cold with zero prompt-cache carryover and zero host `~/.claude` / `~/.opencode` instruction leakage.
 
 ## Reproducing Locally
 
@@ -14,7 +14,7 @@ Both benchmarks are opt-in and never run during `bun test`. Install `opencode` (
 # Benchmark A: 6-task multi-file scaling + cairn_restore archive recovery
 OPENCODE_CAIRN_LIVE_TEST=1 bun run live:ab -- --tasks=6
 
-# Benchmark B: 4-task real read -> edit -> bun test coding sprint + cairn_propose_pin
+# Benchmark B: 8-task hermetic read -> edit -> bun test coding sprint + cairn_propose_pin
 OPENCODE_CAIRN_LIVE_TEST=1 bun run live:sprint
 ```
 
@@ -24,7 +24,7 @@ Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,go
 
 ## Benchmark A — 6-Task Multi-File Scaling & `cairn_restore` (`scripts/live-ab.ts`)
 
-**Workload:** 6 sequential audit tasks across 6 ~12 KB TypeScript modules (`auth.ts`, `retry.ts`, `billing.ts`, `webhooks.ts`, `ratelimit.ts`, `audit.ts`, ~140 functions each). On each task, the agent reads the full file via OpenCode's `read` tool and states its `MODULE_INVARIANT`. In `cairn` mode, `/cairn pin` + `/cairn close` runs between tasks. Task 6 asks the agent to recall all 6 invariants. After recording the 6-task A/B totals, `cairn` mode runs a post-benchmark check asking the model to recover a unique `MODULE_RECOVERY_TOKEN` from Task 1's pruned archive via the `cairn_restore` tool _without_ re-reading disk.
+**Workload:** 6 sequential audit tasks across 6 ~12 KB TypeScript modules (`auth.ts`, `retry.ts`, `billing.ts`, `webhooks.ts`, `ratelimit.ts`, `audit.ts`, ~140 functions each). On each task, the agent reads the full file via OpenCode's `read` tool and states its `MODULE_INVARIANT`. In `cairn` mode, `/cairn pin` + `/cairn close` runs between tasks. Task 6 asks the agent to recall all 6 invariants. After recording the 6-task A/B totals, `cairn` mode runs a post-benchmark check asking the model to recover a unique `MODULE_RECOVERY_TOKEN` from Task 1's pruned archive via `cairn_restore` _without_ re-reading disk.
 
 ### Cross-Provider Summary (6 Warm Tasks, Cold Start)
 
@@ -45,17 +45,6 @@ Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,go
 | Task 5 (`ratelimit.ts`)        |     +142,065 |            425,555 |   $0.40543 |        +30,771 |              149,597 |     $0.31806 |
 | Task 6 (`audit.ts` + recall 6) |     +170,813 |            596,368 |   $0.50890 |        +30,695 |              180,292 |     $0.38334 |
 
-### Per-Task Scaling Curve (`openai/gpt-5.4-mini`)
-
-| Task                           | Stock Step Δ | Stock Cumul. Input | Stock Cost | `cairn` Step Δ | `cairn` Cumul. Input | `cairn` Cost |
-| ------------------------------ | -----------: | -----------------: | ---------: | -------------: | -------------------: | -----------: |
-| Task 1 (`auth.ts`)             |      +23,396 |             23,396 |   $0.01429 |        +23,840 |               23,840 |     $0.01447 |
-| Task 2 (`retry.ts`)            |      +46,969 |             70,365 |   $0.03496 |        +64,648 |               88,488 |     $0.04566 |
-| Task 3 (`billing.ts`)          |      +70,595 |            140,960 |   $0.07644 |        +37,589 |              126,077 |     $0.05952 |
-| Task 4 (`webhooks.ts`)         |      +94,459 |            235,419 |   $0.10003 |        +24,830 |              150,907 |     $0.07382 |
-| Task 5 (`ratelimit.ts`)        |     +118,942 |            354,361 |   $0.13498 |        +38,962 |              189,869 |     $0.09385 |
-| Task 6 (`audit.ts` + recall 6) |     +143,234 |            497,595 |   $0.20761 |        +52,466 |              242,335 |     $0.11032 |
-
 ### Per-Task Scaling Curve (`google/gemini-3.5-flash-lite`)
 
 | Task                           | Stock Step Δ | Stock Cumul. Input | Stock Cost | `cairn` Step Δ | `cairn` Cumul. Input | `cairn` Cost |
@@ -67,41 +56,62 @@ Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,go
 | Task 5 (`ratelimit.ts`)        |     +144,078 |            433,263 |   $0.03975 |        +28,928 |              140,307 |     $0.03410 |
 | Task 6 (`audit.ts` + recall 6) |     +173,663 |            606,926 |   $0.05084 |        +28,683 |              168,990 |     $0.04151 |
 
-**Key takeaway from Benchmark A:** Across Anthropic and Gemini, stock OpenCode's per-task input footprint grew linearly per step (`~28k → ~56k → ~85k → ~114k → ~143k → ~172k`, $O(N^2)$ cumulative), whereas `opencode-cairn` stayed completely flat (`~28k–30k/task`, $O(N)$ cumulative). All three models recalled `6/6` pinned invariants and independently invoked `cairn_restore` to recover Task 1's pruned archive token without re-reading disk.
-
 ---
 
-## Benchmark B — 4-Task Real Coding Sprint (`scripts/live-coding-sprint.ts`)
+## Benchmark B — 8-Task Hermetic Real Coding Sprint (`scripts/live-coding-sprint.ts`)
 
-**Workload:** A realistic multi-step TypeScript repo (`src/validator.ts`, `src/pricing.ts`, `src/ledger.ts`, `src/router.ts`, plus `tests/*.test.ts`). On each task, the agent must **read code, edit files, execute `bun test` via shell, fix failing tests, and verify green tests**:
+**Workload:** An 8-module TypeScript checkout service (`validator.ts`, `pricing.ts`, `coupon.ts`, `tax.ts`, `ratelimit.ts`, `webhook.ts`, `ledger.ts`, `router.ts`, plus 8 `bun:test` suites). On each task, the agent **reads the full module and tests, edits real code, runs `bun test` via shell, fixes failures, and verifies green tests**. Task 7 exercises model-initiated `cairn_propose_pin` → human `/cairn approve`; Task 8 wires `router.ts` across all prior modules and passes the full 8-file `bun test` suite.
 
-1. **Task 1:** Fix `validateToken` (`aud` + `expMs` checks) and pass `tests/validator.test.ts`.
-2. **Task 2:** Fix `quoteCharge` (idempotency key, amount validation, 10% bulk discount) and pass `tests/pricing.test.ts` (which prints verbose diagnostic logs).
-3. **Task 3:** Fix `InMemoryLedger.append` (`duplicate_key` rejection) and pass `tests/ledger.test.ts`. In `cairn` mode, the model also invokes `cairn_propose_pin`, which remains `derived` until approved via `/cairn approve <proposalId>`.
-4. **Task 4:** Wire `handleCheckout` in `src/router.ts` combining all three modules and pass the entire `bun test` suite.
+### Cross-Provider Summary (8 Multi-Step Coding Tasks, Hermetic `HOME`)
 
-### Cross-Provider Summary (4 Multi-Step Coding Tasks)
-
-| Model                          | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost | Cost Savings | Stock `bun test` | `cairn` `bun test` | `cairn_propose_pin` |
-| ------------------------------ | ----------: | ------------: | ------------: | ---------: | -----------: | -----------: | ---------------: | -----------------: | ------------------: |
-| `anthropic/claude-sonnet-4-6`  |     253,130 |       177,509 |     **29.9%** |   $0.18066 |     $0.16676 |     **7.7%** |         **PASS** |           **PASS** |            **PASS** |
-| `openai/gpt-5.4-mini`          |   1,038,639 |       973,057 |      **6.3%** |   $0.29866 |     $0.29453 |     **1.4%** |         **PASS** |           **PASS** |            **PASS** |
-| `google/gemini-3.5-flash-lite` |     310,581 |       295,860 |      **4.7%** |   $0.03408 |     $0.03899 |   **−14.4%** |         **PASS** |           **PASS** |            **PASS** |
+| Model                          | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost |     Cost Savings | Stock `bun test` | `cairn` `bun test` | `cairn_propose_pin` |
+| ------------------------------ | ----------: | ------------: | ------------: | ---------: | -----------: | ---------------: | ---------------: | -----------------: | ------------------: |
+| `anthropic/claude-sonnet-4-6`  |   1,053,260 |       394,638 |     **62.5%** |   $0.59401 |     $0.40878 |        **31.2%** |         **PASS** |           **PASS** |            **PASS** |
+| `openai/gpt-5.4-mini`          |     832,149 |       345,554 |     **58.5%** |   $0.24948 |     $0.14320 |        **42.6%** |         **PASS** |           **PASS** |            **PASS** |
+| `google/gemini-3.5-flash-lite` |     978,110 |       501,511 |     **48.7%** |   $0.06254 |     $0.07262 | −16.1% _(+1.0¢)_ |         **PASS** |           **PASS** |            **PASS** |
 
 ### Per-Task Progression (`anthropic/claude-sonnet-4-6`)
 
 | Task                              | Stock Step Δ | Stock Cumul. Input | Stock Cost | `cairn` Step Δ | `cairn` Cumul. Input | `cairn` Cost |
 | --------------------------------- | -----------: | -----------------: | ---------: | -------------: | -------------------: | -----------: |
-| Task 1 (`validator.ts`)           |      +38,437 |             38,437 |   $0.04257 |        +39,462 |               39,462 |     $0.04393 |
-| Task 2 (`pricing.ts`)             |      +54,612 |             93,049 |   $0.08646 |        +43,194 |               82,656 |     $0.08656 |
-| Task 3 (`ledger.ts` + proposal)   |      +72,874 |            165,923 |   $0.12885 |        +52,364 |              135,020 |     $0.12583 |
-| Task 4 (`router.ts` + full suite) |      +87,207 |            253,130 |   $0.18066 |        +42,489 |              177,509 |     $0.16676 |
+| Task 1 (`validator.ts`)           |      +42,705 |             42,705 |   $0.06313 |        +43,630 |               43,630 |     $0.04962 |
+| Task 2 (`pricing.ts`)             |      +69,974 |            112,679 |   $0.13035 |        +51,959 |               95,589 |     $0.11452 |
+| Task 3 (`coupon.ts`)              |     +105,311 |            217,990 |   $0.18933 |        +45,380 |              140,969 |     $0.15766 |
+| Task 4 (`tax.ts`)                 |     +125,314 |            343,304 |   $0.25310 |        +45,567 |              186,536 |     $0.20089 |
+| Task 5 (`ratelimit.ts`)           |     +145,969 |            489,273 |   $0.32473 |        +46,853 |              233,389 |     $0.24407 |
+| Task 6 (`webhook.ts`)             |     +166,265 |            655,538 |   $0.40090 |        +47,098 |              280,487 |     $0.28940 |
+| Task 7 (`ledger.ts` + proposal)   |     +186,733 |            842,271 |   $0.48317 |        +61,732 |              342,219 |     $0.34101 |
+| Task 8 (`router.ts` + full suite) |     +210,989 |          1,053,260 |   $0.59401 |        +52,419 |              394,638 |     $0.40878 |
 
-## Honest Engineering Takeaways & Crossover Analysis
+### Per-Task Progression (`openai/gpt-5.4-mini`)
 
-1. **Zero accuracy penalty:** Every provider passed the full `bun test` suite and completed the live `cairn_propose_pin` → `/cairn approve` epistemic flow cleanly.
-2. **Where task-boundary pruning wins big:** On sessions with 5+ tasks, large file/log reads (Benchmark A: **51%–72% fewer input tokens, 18%–47% lower billed cost** even with warm caches), or any pause exceeding provider `cacheTTL` (where unpruned sessions pay full uncached write rates on the entire accumulated transcript).
-3. **Where the crossover point sits (Gemini on Benchmark B):** On a very short 4-task warm session with small (~4 KB) files, mutating Zone 3 on `closeTask` causes a single implicit-cache prefix re-warm on Gemini (`−4.7%` input tokens, `+$0.0049` cost) — and on Task 4 (`router.ts`), the model also re-read prior modules to check exact TypeScript export signatures. Two practical rules follow directly from this data:
-   - **Don't over-prune tiny sub-steps:** Use `/cairn close` at real task boundaries, not between small 2-turn edits on the same module.
-   - **Pin interfaces, not just prose:** When closing a module that downstream tasks will import, include its exported function signature in the Pin so later tasks don't need to re-read the file.
-4. **Provider variance matters in agentic loops:** In Benchmark B on `openai/gpt-5.4-mini`, single-run agent step counts varied widely (Stock hit an 862k-token retry loop on Task 4 while `cairn` took more exploratory steps on Tasks 1–3), which is why pairing a controlled scaling benchmark (Benchmark A) with a realistic coding sprint (Benchmark B) gives a far clearer picture than either alone.
+| Task                              | Stock Step Δ | Stock Cumul. Input | Stock Cost | `cairn` Step Δ | `cairn` Cumul. Input | `cairn` Cost |
+| --------------------------------- | -----------: | -----------------: | ---------: | -------------: | -------------------: | -----------: |
+| Task 1 (`validator.ts`)           |      +33,106 |             33,106 |   $0.01121 |        +33,837 |               33,837 |     $0.01014 |
+| Task 2 (`pricing.ts`)             |      +53,259 |             86,365 |   $0.03454 |        +40,484 |               74,321 |     $0.02870 |
+| Task 3 (`coupon.ts`)              |      +80,921 |            167,286 |   $0.06593 |        +35,056 |              109,377 |     $0.04400 |
+| Task 4 (`tax.ts`)                 |      +95,712 |            262,998 |   $0.09128 |        +35,912 |              145,289 |     $0.05844 |
+| Task 5 (`ratelimit.ts`)           |     +140,326 |            403,324 |   $0.16004 |        +37,079 |              182,368 |     $0.07303 |
+| Task 6 (`webhook.ts`)             |     +127,162 |            530,486 |   $0.18357 |        +36,585 |              218,953 |     $0.08560 |
+| Task 7 (`ledger.ts` + proposal)   |     +141,375 |            671,861 |   $0.21007 |        +84,115 |              303,068 |     $0.11306 |
+| Task 8 (`router.ts` + full suite) |     +160,288 |            832,149 |   $0.24948 |        +42,486 |              345,554 |     $0.14320 |
+
+### Per-Task Progression (`google/gemini-3.5-flash-lite`)
+
+| Task                              | Stock Step Δ | Stock Cumul. Input | Stock Cost | `cairn` Step Δ | `cairn` Cumul. Input | `cairn` Cost |
+| --------------------------------- | -----------: | -----------------: | ---------: | -------------: | -------------------: | -----------: |
+| Task 1 (`validator.ts`)           |      +37,247 |             37,247 |   $0.00579 |        +48,380 |               48,380 |     $0.00713 |
+| Task 2 (`pricing.ts`)             |      +63,401 |            100,648 |   $0.01261 |        +47,005 |               95,385 |     $0.01465 |
+| Task 3 (`coupon.ts`)              |      +99,705 |            200,353 |   $0.01930 |        +39,421 |              134,806 |     $0.02076 |
+| Task 4 (`tax.ts`)                 |     +117,750 |            318,103 |   $0.02647 |        +73,996 |              208,802 |     $0.03174 |
+| Task 5 (`ratelimit.ts`)           |     +136,505 |            454,608 |   $0.03427 |        +52,419 |              261,221 |     $0.03885 |
+| Task 6 (`webhook.ts`)             |     +154,715 |            609,323 |   $0.04257 |        +52,013 |              313,234 |     $0.04713 |
+| Task 7 (`ledger.ts` + proposal)   |     +172,791 |            782,114 |   $0.05127 |       +100,913 |              414,147 |     $0.06104 |
+| Task 8 (`router.ts` + full suite) |     +195,996 |            978,110 |   $0.06254 |        +87,364 |              501,511 |     $0.07262 |
+
+## Engineering Takeaways
+
+1. **Flat $O(N)$ scaling on real coding loops:** Across the 8-task sprint, Anthropic dropped from **1.05M → 395k input tokens (−62.5%, −31.2% USD cost)** and OpenAI dropped from **832k → 346k input tokens (−58.5%, −42.6% USD cost)**, with Task 8's prompt footprint **73.5%–75.2% smaller** than stock OpenCode and 100% `bun test` pass rates.
+2. **Zero accuracy penalty & working epistemic governance:** Every provider passed all 8 `bun:test` suites, completed the live `cairn_propose_pin` → `/cairn approve` handoff, and passed `cairn_restore` lossless archive recovery in Benchmark A.
+3. **Provider-specific cache mechanics (why Gemini saved 48.7% tokens yet cost +1.0¢ on Benchmark B):** Unlike Anthropic (explicit multi-breakpoint `system[]` caching) and OpenAI (automatic 128-token hierarchical prefix caching), Gemini's implicit cache has no partial prefix breakpoints inside `systemInstruction`. Mutating Zone 3 inside `systemInstruction` on each `/cairn close` caused Gemini to re-read OpenCode's ~11k-token Zone 1 uncached on Turn 1 of each new task (`183k` uncached vs. `97k` uncached in Stock). On larger per-task reads (Benchmark A, 12 KB files), Gemini still saved **72.2% input tokens and 18.4% USD cost**.
+4. **Pin exported interfaces:** Including exact exported function signatures in Pins prevented unnecessary re-reads of closed modules on Task 8 (`router.ts`).

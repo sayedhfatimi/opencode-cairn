@@ -58,13 +58,13 @@ Measured end-to-end on 2026-12-19 across **Anthropic (`claude-sonnet-4-6`), Open
 | `openai/gpt-5.4-mini`          |     497,595 |       242,335 |     **51.3%** |   $0.20761 |     $0.11032 |    **46.9%** |    6/6 |        **PASS** |
 | `google/gemini-3.5-flash-lite` |     606,926 |       168,990 |     **72.2%** |   $0.05084 |     $0.04151 |    **18.4%** |    6/6 |        **PASS** |
 
-### Benchmark B — 4-Task Real Coding Sprint (`read` → `edit` → `bun test`, `bun run live:sprint`)
+### Benchmark B — 8-Task Real Coding Sprint (`read` → `edit` → `bun test`, `bun run live:sprint`)
 
-| Model                          | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost | Cost Savings | `bun test` (Stock / `cairn`) | `cairn_propose_pin` |
-| ------------------------------ | ----------: | ------------: | ------------: | ---------: | -----------: | -----------: | ---------------------------: | ------------------: |
-| `anthropic/claude-sonnet-4-6`  |     253,130 |       177,509 |     **29.9%** |   $0.18066 |     $0.16676 |     **7.7%** |              PASS / **PASS** |            **PASS** |
-| `openai/gpt-5.4-mini`          |   1,038,639 |       973,057 |      **6.3%** |   $0.29866 |     $0.29453 |     **1.4%** |              PASS / **PASS** |            **PASS** |
-| `google/gemini-3.5-flash-lite` |     310,581 |       295,860 |      **4.7%** |   $0.03408 |     $0.03899 |       −14.4% |              PASS / **PASS** |            **PASS** |
+| Model                          | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost |     Cost Savings | `bun test` (Stock / `cairn`) | `cairn_propose_pin` |
+| ------------------------------ | ----------: | ------------: | ------------: | ---------: | -----------: | ---------------: | ---------------------------: | ------------------: |
+| `anthropic/claude-sonnet-4-6`  |   1,053,260 |       394,638 |     **62.5%** |   $0.59401 |     $0.40878 |        **31.2%** |              PASS / **PASS** |            **PASS** |
+| `openai/gpt-5.4-mini`          |     832,149 |       345,554 |     **58.5%** |   $0.24948 |     $0.14320 |        **42.6%** |              PASS / **PASS** |            **PASS** |
+| `google/gemini-3.5-flash-lite` |     978,110 |       501,511 |     **48.7%** |   $0.06254 |     $0.07262 | −16.1% _(+1.0¢)_ |              PASS / **PASS** |            **PASS** |
 
 ## Development
 
@@ -72,7 +72,7 @@ Measured end-to-end on 2026-12-19 across **Anthropic (`claude-sonnet-4-6`), Open
 bun install
 bun run check                                  # Biome + strict tsc + bun test
 OPENCODE_CAIRN_LIVE_TEST=1 bun run live:ab     # 6-task multi-provider scaling benchmark
-OPENCODE_CAIRN_LIVE_TEST=1 bun run live:sprint # 4-task real read/edit/test sprint benchmark
+OPENCODE_CAIRN_LIVE_TEST=1 bun run live:sprint # 8-task real read/edit/test sprint benchmark
 ```
 
 ## License
