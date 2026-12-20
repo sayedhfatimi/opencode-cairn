@@ -2,6 +2,13 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.1.1 (2026-12-20)
+
+### Fixed & Benchmarks
+
+- **Hermetic `$HOME` isolation in live benchmark scripts (`scripts/live-ab.ts`, `scripts/live-coding-sprint.ts`):** Spawned OpenCode benchmark servers now run with an isolated `HOME` directory so host `~/.claude/CLAUDE.md` and `~/.opencode` instructions never contaminate scratch benchmark runs.
+- **Upgraded Benchmark B to an 8-task real coding sprint (`scripts/live-coding-sprint.ts`, `docs/benchmarks.md`, `README.md`):** Measured end-to-end on `opencode v2.6.4` across Anthropic (`−62.5%` input tokens / `−31.2%` cost), OpenAI (`−58.5%` input / `−42.6%` cost), and Gemini (`−48.7%` input tokens) with 100% `bun test` and `cairn_propose_pin` pass rates across all 3 providers.
+
 ## 0.1.0 (2026-12-20)
 
 Initial release of `@sayedhfatimi/opencode-cairn` — an OpenCode V2 (`@opencode/plugin` v2) plugin integrating [`@sayedhfatimi/cairn`](https://github.com/sayedhfatimi/cairn) for 4-zone KV-cache-aware context pruning, task boundaries, epistemic Pins/Lessons, and lossless archive restoration.
