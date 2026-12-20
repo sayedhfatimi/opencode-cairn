@@ -27,8 +27,10 @@ export function registerCairnTools(
       additionalProperties: false,
     },
     execute: async (_input, context) => {
-      const { snapshot, cursor } = await manager.inspect(context.sessionID);
-      return { content: formatInspection(snapshot, cursor) };
+      return manager.runExclusive(context.sessionID, async () => {
+        const { snapshot, cursor } = await manager.inspect(context.sessionID);
+        return { content: formatInspection(snapshot, cursor) };
+      });
     },
   });
 
@@ -55,17 +57,25 @@ export function registerCairnTools(
     },
     execute: async (rawInput, context) => {
       const input = rawInput as {
-        readonly content: string;
-        readonly kind?: "verbatim" | "distilled";
+        readonly content?: unknown;
+        readonly kind?: unknown;
       };
-      const session = await manager.getOrOpen(context.sessionID);
-      const proposalId = await session.proposePin({
-        kind: input.kind ?? "distilled",
-        content: input.content,
+      const content =
+        typeof input.content === "string" ? input.content.trim() : "";
+      if (content.length === 0) {
+        return { content: "Error: Pin content must be a non-empty string." };
+      }
+      const kind =
+        input.kind === "verbatim" || input.kind === "distilled"
+          ? input.kind
+          : "distilled";
+      return manager.runExclusive(context.sessionID, async () => {
+        const session = await manager.getOrOpen(context.sessionID);
+        const proposalId = await session.proposePin({ kind, content });
+        return {
+          content: `Proposed Pin (${proposalId}, status=pending). Ask the user to run "/cairn approve ${proposalId}" to promote it.`,
+        };
       });
-      return {
-        content: `Proposed Pin (${proposalId}, status=pending). Ask the user to run "/cairn approve ${proposalId}" to promote it.`,
-      };
     },
   });
 
@@ -85,12 +95,21 @@ export function registerCairnTools(
       additionalProperties: false,
     },
     execute: async (rawInput, context) => {
-      const input = rawInput as { readonly content: string };
-      const session = await manager.getOrOpen(context.sessionID);
-      const proposalId = await session.proposeLesson(input.content);
-      return {
-        content: `Proposed Lesson (${proposalId}, status=pending). Ask the user to run "/cairn approve ${proposalId}" to accept it.`,
-      };
+      const input = rawInput as { readonly content?: unknown };
+      const content =
+        typeof input.content === "string" ? input.content.trim() : "";
+      if (content.length === 0) {
+        return {
+          content: "Error: Lesson content must be a non-empty string.",
+        };
+      }
+      return manager.runExclusive(context.sessionID, async () => {
+        const session = await manager.getOrOpen(context.sessionID);
+        const proposalId = await session.proposeLesson(content);
+        return {
+          content: `Proposed Lesson (${proposalId}, status=pending). Ask the user to run "/cairn approve ${proposalId}" to accept it.`,
+        };
+      });
     },
   });
 
@@ -115,17 +134,26 @@ export function registerCairnTools(
     },
     execute: async (rawInput, context) => {
       const input = rawInput as {
-        readonly content: string;
-        readonly reason: string;
+        readonly content?: unknown;
+        readonly reason?: unknown;
       };
-      const session = await manager.getOrOpen(context.sessionID);
-      const proposalId = await session.proposePlanUpdate(
-        input.content,
-        input.reason,
-      );
-      return {
-        content: `Proposed Living Plan update (${proposalId}, status=pending). Ask the user to run "/cairn approve ${proposalId}" to promote it.`,
-      };
+      const content =
+        typeof input.content === "string" ? input.content.trim() : "";
+      const reason =
+        typeof input.reason === "string" ? input.reason.trim() : "";
+      if (content.length === 0 || reason.length === 0) {
+        return {
+          content:
+            "Error: Plan update content and reason must both be non-empty strings.",
+        };
+      }
+      return manager.runExclusive(context.sessionID, async () => {
+        const session = await manager.getOrOpen(context.sessionID);
+        const proposalId = await session.proposePlanUpdate(content, reason);
+        return {
+          content: `Proposed Living Plan update (${proposalId}, status=pending). Ask the user to run "/cairn approve ${proposalId}" to promote it.`,
+        };
+      });
     },
   });
 
@@ -146,17 +174,30 @@ export function registerCairnTools(
       additionalProperties: false,
     },
     execute: async (rawInput, context) => {
-      const input = rawInput as { readonly archiveRef: string };
-      const ref = input.archiveRef as ArchiveRef;
+      const input = rawInput as { readonly archiveRef?: unknown };
+      const trimmedRef =
+        typeof input.archiveRef === "string" ? input.archiveRef.trim() : "";
+      if (trimmedRef.length === 0) {
+        return { content: "Error: archiveRef must be a non-empty URI." };
+      }
+      const ref = trimmedRef as ArchiveRef;
       parseArchiveRef(ref);
-      const session = await manager.getOrOpen(context.sessionID);
-      const restoreId = await session.restore(ref);
-      const span = session.state.restoredSpans.find(
-        (s) => s.restoreId === restoreId,
-      );
-      return {
-        content: `Restored ${input.archiveRef} (restoreId=${restoreId}):\n${span?.content ?? "(empty)"}`,
-      };
+      return manager.runExclusive(context.sessionID, async () => {
+        if (!(await manager.hasActiveState(context.sessionID))) {
+          return {
+            content:
+              "Error: No active cairn session archive exists for this session.",
+          };
+        }
+        const session = await manager.getOrOpen(context.sessionID);
+        const restoreId = await session.restore(ref);
+        const span = session.state.restoredSpans.find(
+          (s) => s.restoreId === restoreId,
+        );
+        return {
+          content: `Restored ${trimmedRef} (restoreId=${restoreId}):\n${span?.content ?? "(empty)"}`,
+        };
+      });
     },
   });
 }

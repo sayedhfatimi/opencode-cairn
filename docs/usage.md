@@ -210,7 +210,7 @@ Switch back to `"strict"` anytime with `/cairn mode strict`.
           "compactionThreshold": 48000,
           "maskRecencyTurns": 2,
           "minMaskTargetTokens": 400,
-          "minReclaimTokens": 1500
+          "minReclaimTokens": 2000
         }
       }
     }
@@ -221,7 +221,7 @@ Switch back to `"strict"` anytime with `/cairn mode strict`.
 | Option                 | Default          | Description                                                                                                                                                                                                                                                                          |
 | ---------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `approvalMode`         | `"strict"`       | `"strict"` hides pending model proposals from prompts until approved; `"provisional"` renders them in Zone 4 marked `[PROVISIONAL — UNAPPROVED]`                                                                                                                                     |
-| `coldCacheMode`        | `"advisory"`     | `"advisory"` emits a non-blocking notice after `idle > cacheTTL`; `"confirm"` requests `/cairn ack` or `/cairn close`                                                                                                                                                                |
+| `coldCacheMode`        | `"advisory"`     | `"advisory"` emits a non-blocking notice after `idle > cacheTTL`; `"confirm"` surfaces a confirmation notice requesting `/cairn ack` or `/cairn close` while preserving Zones 2–3 and Stage-1 masks                                                                                  |
 | `autoMask`             | `true`           | Automatically run Stage-1 deterministic batch masking when Zone 4 exceeds `budget.compactionThreshold`                                                                                                                                                                               |
 | `zone23Placement`      | `"auto"`         | `"auto"` appends Zones 2–3 to `event.system` on Anthropic/OpenAI and prepends them to `event.messages[0]` on `google`/`google-vertex` so Gemini's implicit cache keeps Zone 1 (`systemInstruction`) 100% immutable across closes. Can be forced to `"system"` or `"leading-message"` |
 | `defaultContextWindow` | `200000`         | Fallback context window budget (tokens)                                                                                                                                                                                                                                              |

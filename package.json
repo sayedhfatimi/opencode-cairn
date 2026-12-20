@@ -21,6 +21,9 @@
     "prompt-caching"
   ],
   "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./server": "./src/index.ts"
@@ -28,7 +31,8 @@
   "files": [
     "src",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -40,7 +44,7 @@
     "check": "biome check . && bun run typecheck && bun test"
   },
   "dependencies": {
-    "@sayedhfatimi/cairn": "^0.3.0"
+    "@sayedhfatimi/cairn": "^0.5.0"
   },
   "peerDependencies": {
     "@opencode/plugin": "^2.0.0"

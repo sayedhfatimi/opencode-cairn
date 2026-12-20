@@ -2,7 +2,10 @@ import {
   CAIRN_SCHEMA_VERSION,
   type CanonicalEvent,
   ConcurrencyConflictError,
+  isValidStateSnapshot,
+  type LoadEventsOptions,
   type SessionId,
+  type SessionStateSnapshot,
   type SessionStore,
 } from "@sayedhfatimi/cairn/core";
 import {
@@ -18,6 +21,7 @@ interface StoredEventStream {
 }
 
 const STREAM_KEY_PREFIX = "cairn:stream:";
+const SNAPSHOT_KEY_PREFIX = "cairn:snapshot:";
 const CURSOR_KEY_PREFIX = "cairn:cursor:";
 
 export class OpenCodeStorageSessionStore implements SessionStore {
@@ -32,6 +36,10 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     return `${STREAM_KEY_PREFIX}${sessionId}`;
   }
 
+  private snapshotKey(sessionId: SessionId): string {
+    return `${SNAPSHOT_KEY_PREFIX}${sessionId}`;
+  }
+
   private cursorKey(sessionId: string): string {
     return `${CURSOR_KEY_PREFIX}${sessionId}`;
   }
@@ -42,16 +50,17 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    this.queues.set(
-      key,
-      prev.then(() => gate),
+    const next = prev.then(
+      () => gate,
+      () => gate,
     );
-    await prev;
+    this.queues.set(key, next);
+    await prev.catch(() => undefined);
     try {
       return await fn();
     } finally {
       release?.();
-      if (this.queues.get(key) === gate) {
+      if (this.queues.get(key) === next) {
         this.queues.delete(key);
       }
     }
@@ -62,7 +71,10 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     return raw !== undefined && raw !== null;
   }
 
-  async loadEvents(sessionId: SessionId): Promise<readonly CanonicalEvent[]> {
+  async loadEvents(
+    sessionId: SessionId,
+    options?: LoadEventsOptions,
+  ): Promise<readonly CanonicalEvent[]> {
     const raw = await this.storage.get(this.streamKey(sessionId));
     if (raw === undefined || raw === null) {
       return [];
@@ -76,7 +88,32 @@ export class OpenCodeStorageSessionStore implements SessionStore {
         `Corrupt cairn event stream in OpenCode storage for session "${sessionId}" (schemaVersion=${String(stream.schemaVersion)}).`,
       );
     }
+    const afterSeq = options?.afterSeq;
+    if (afterSeq !== undefined) {
+      return stream.events.filter((e) => e.seq > afterSeq);
+    }
     return stream.events.slice();
+  }
+
+  async loadSnapshot(
+    sessionId: SessionId,
+  ): Promise<SessionStateSnapshot | null> {
+    const raw = await this.storage.get(this.snapshotKey(sessionId));
+    if (raw === undefined || raw === null) {
+      return null;
+    }
+    return isValidStateSnapshot(raw, sessionId) ? raw : null;
+  }
+
+  async saveSnapshot(snapshot: SessionStateSnapshot): Promise<void> {
+    const key = this.snapshotKey(snapshot.sessionId);
+    await this.enqueue(key, async () => {
+      const existing = await this.loadSnapshot(snapshot.sessionId);
+      if (existing !== null && existing.seq > snapshot.seq) {
+        return;
+      }
+      await this.storage.set(key, snapshot);
+    });
   }
 
   async appendEvents(
@@ -113,18 +150,27 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     return {
       activeTaskStartIndex:
         typeof record.activeTaskStartIndex === "number" &&
+        Number.isInteger(record.activeTaskStartIndex) &&
         record.activeTaskStartIndex >= 0
           ? record.activeTaskStartIndex
           : 0,
       syncedMessageCount:
         typeof record.syncedMessageCount === "number" &&
+        Number.isInteger(record.syncedMessageCount) &&
         record.syncedMessageCount >= 0
           ? record.syncedMessageCount
           : 0,
       lastObservedMessageCount:
         typeof record.lastObservedMessageCount === "number" &&
+        Number.isInteger(record.lastObservedMessageCount) &&
         record.lastObservedMessageCount >= 0
           ? record.lastObservedMessageCount
+          : 0,
+      nextTurnSeq:
+        typeof record.nextTurnSeq === "number" &&
+        Number.isInteger(record.nextTurnSeq) &&
+        record.nextTurnSeq >= 0
+          ? record.nextTurnSeq
           : 0,
       ...(record.pendingBoundaryAdvance === true
         ? { pendingBoundaryAdvance: true }
@@ -148,8 +194,19 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     });
   }
 
-  async clearSession(sessionId: SessionId): Promise<void> {
-    await this.storage.remove(this.streamKey(sessionId));
-    await this.storage.remove(this.cursorKey(sessionId));
+  async clearSession(
+    sessionId: SessionId,
+    rawSessionID?: string,
+  ): Promise<void> {
+    const cursorId = rawSessionID ?? String(sessionId);
+    await this.enqueue(this.streamKey(sessionId), async () => {
+      await this.storage.remove(this.streamKey(sessionId));
+    });
+    await this.enqueue(this.snapshotKey(sessionId), async () => {
+      await this.storage.remove(this.snapshotKey(sessionId));
+    });
+    await this.enqueue(this.cursorKey(cursorId), async () => {
+      await this.storage.remove(this.cursorKey(cursorId));
+    });
   }
 }

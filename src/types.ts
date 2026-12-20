@@ -49,6 +49,8 @@ export interface OpenCodeSessionCursor {
   readonly syncedMessageCount: number;
   /** Last observed OpenCode message count (used by /cairn close to advance activeTaskStartIndex). */
   readonly lastObservedMessageCount: number;
+  /** Monotonic turn sequence counter so TurnIds never collide after OpenCode compaction or revert. */
+  readonly nextTurnSeq?: number;
   /**
    * Set true when /cairn close or /cairn abandon runs between LLM turns so the next
    * context hook advances activeTaskStartIndex past the closing task's final assistant reply.
@@ -64,6 +66,7 @@ export const INITIAL_CURSOR: OpenCodeSessionCursor = {
   activeTaskStartIndex: 0,
   syncedMessageCount: 0,
   lastObservedMessageCount: 0,
+  nextTurnSeq: 0,
 };
 
 export interface CairnControlMetadata {

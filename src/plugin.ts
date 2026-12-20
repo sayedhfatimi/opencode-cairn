@@ -5,11 +5,15 @@ import { executeCairnCommand } from "./commands.js";
 import {
   CAIRN_CONTROL_METADATA_KEY,
   CAIRN_SYSTEM_METADATA_KEY,
+  isCairnControlMessage,
   projectOpenCodeContext,
-  renderCairnSystemParts,
+  renderCairnSystemPartsFromSnapshot,
 } from "./projector.js";
 import { OpenCodeSummarizer, type TextGenerator } from "./provider-bridge.js";
-import { CairnSessionManager } from "./session-manager.js";
+import {
+  CairnSessionManager,
+  type TrailingAssistantFetcher,
+} from "./session-manager.js";
 import { OpenCodeStorageSessionStore } from "./storage-store.js";
 import { registerCairnTools } from "./tools.js";
 import type { CairnPluginOptions } from "./types.js";
@@ -30,16 +34,66 @@ function createOpenCodeTextGenerator(
   }
   const model = options.summarizerModel;
   return async ({ prompt, system }) => {
+    // ExperimentalGenerateTextInput accepts `{ model, prompt }`; prepend system directives
+    // cleanly into `prompt` so summarizer instructions are never dropped.
+    const combinedPrompt =
+      system !== undefined && system.trim().length > 0
+        ? `${system.trim()}\n\n${prompt}`
+        : prompt;
     const res = await ctx.experimental.generate.text({
       model: model as unknown as Parameters<
         typeof ctx.experimental.generate.text
       >[0]["model"],
-      prompt,
-      ...(system !== undefined ? { system } : {}),
+      prompt: combinedPrompt,
     });
     return typeof res === "string"
       ? res
       : ((res as { readonly text?: string }).text ?? "");
+  };
+}
+
+function createTrailingAssistantFetcher(
+  ctx: Context,
+): TrailingAssistantFetcher {
+  return async (sessionID: string): Promise<string | null> => {
+    const contextFn = (
+      ctx.session as {
+        readonly context?: (input: {
+          readonly sessionID: string;
+        }) => Promise<readonly unknown[]>;
+      }
+    ).context;
+    if (typeof contextFn !== "function") {
+      return null;
+    }
+    const messages = await contextFn({ sessionID });
+    for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
+      const msg = messages[idx] as {
+        readonly type?: unknown;
+        readonly content?: readonly {
+          readonly type?: unknown;
+          readonly text?: unknown;
+        }[];
+      };
+      if (msg?.type === "user") {
+        // Reached the latest user prompt without finding a newer assistant reply
+        return null;
+      }
+      if (msg?.type === "assistant" && Array.isArray(msg.content)) {
+        const textParts = msg.content
+          .filter(
+            (p) =>
+              p?.type === "text" &&
+              typeof p.text === "string" &&
+              p.text.trim().length > 0,
+          )
+          .map((p) => p.text as string);
+        if (textParts.length > 0) {
+          return textParts.join("\n");
+        }
+      }
+    }
+    return null;
   };
 }
 
@@ -67,6 +121,7 @@ export function createCairnPlugin(
         summarizer,
         pluginOptions,
         clock: overrides?.clock,
+        fetchTrailingAssistantText: createTrailingAssistantFetcher(ctx),
       });
 
       const disposables: Array<{ dispose(): Promise<void> }> = [];
@@ -108,61 +163,88 @@ export function createCairnPlugin(
 
       disposables.push(
         await ctx.session.hook("context", async (event) => {
-          const modelId = `${event.model.providerID}/${event.model.id}`;
-          const session = await manager.getOrOpen(event.sessionID, modelId);
-          const cursor = await manager.loadCursor(event.sessionID);
-          const result = await projectOpenCodeContext({
-            session,
-            event,
-            cursor,
-            options: pluginOptions,
-            nowMs: overrides?.clock?.now(),
-          });
-          await manager.saveCursor(event.sessionID, result.cursor);
+          try {
+            await manager.runExclusive(event.sessionID, async () => {
+              // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated)
+              if (!(await manager.hasActiveState(event.sessionID))) {
+                event.messages = event.messages.filter(
+                  (m) => !isCairnControlMessage(m),
+                );
+                return;
+              }
+              const modelId = `${event.model.providerID}/${event.model.id}`;
+              const session = await manager.getOrOpen(event.sessionID, modelId);
+              const cursor = await manager.loadCursor(event.sessionID);
+              const result = await projectOpenCodeContext({
+                session,
+                event,
+                cursor,
+                options: pluginOptions,
+                nowMs: overrides?.clock?.now(),
+              });
+              await manager.saveCursor(event.sessionID, result.cursor);
+            });
+          } catch (err) {
+            // Fail open: never crash OpenCode's Effect fiber on a plugin error.
+            console.warn(
+              `[opencode-cairn] context hook failed open for session "${event.sessionID}": ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
+          }
         }),
       );
 
       disposables.push(
         await ctx.session.hook("compaction", async (event) => {
-          const modelId = `${event.model.providerID}/${event.model.id}`;
-          const session = await manager.getOrOpen(event.sessionID, modelId);
-          const snap = session.inspect();
-          if (
-            snap.livingPlan === null &&
-            snap.consolidatedPins.length === 0 &&
-            snap.inPlacePins.length === 0 &&
-            snap.activeLessons.length === 0 &&
-            snap.activeStubs.length === 0
-          ) {
-            return;
-          }
-          const baseSystem = event.system.filter(
-            (part) => part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
-          );
-          const prepared = await session.prepareRequest(
-            {
-              systemPrompt:
-                baseSystem.map((p) => p.text).join("\n\n") || "OpenCode",
-            },
-            [],
-            { autoCompact: false },
-          );
-          if (prepared.status === "ready") {
-            const parts = renderCairnSystemParts(prepared.projection);
-            event.system = [
-              ...baseSystem,
-              ...parts,
-              {
-                type: "text",
-                text: "Preserve all cairn Living Plan, Active Pins, Lessons, and Task Stub ArchiveRefs verbatim in the compaction summary.",
-                metadata: { [CAIRN_SYSTEM_METADATA_KEY]: "compaction-guard" },
-              },
-            ];
+          try {
+            await manager.runExclusive(event.sessionID, async () => {
+              if (!(await manager.hasActiveState(event.sessionID))) {
+                return;
+              }
+              const { snapshot } = await manager.inspect(event.sessionID);
+              if (
+                snapshot === null ||
+                (snapshot.livingPlan === null &&
+                  snapshot.consolidatedPins.length === 0 &&
+                  snapshot.inPlacePins.length === 0 &&
+                  snapshot.activeLessons.length === 0 &&
+                  snapshot.activeStubs.length === 0)
+              ) {
+                await manager.resetCursorAfterCompaction(event.sessionID);
+                return;
+              }
+              const baseSystem = event.system.filter(
+                (part) =>
+                  part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
+              );
+              // Render directly from read-only snapshot (never call prepareRequest during compaction)
+              const parts = renderCairnSystemPartsFromSnapshot(snapshot, {
+                includeInPlacePins: true,
+              });
+              event.system = [
+                ...baseSystem,
+                ...parts,
+                {
+                  type: "text",
+                  text: "Preserve all cairn Living Plan, Active Pins, Lessons, and Task Stub ArchiveRefs verbatim in the compaction summary.",
+                  metadata: { [CAIRN_SYSTEM_METADATA_KEY]: "compaction-guard" },
+                },
+              ];
+              await manager.resetCursorAfterCompaction(event.sessionID);
+            });
+          } catch (err) {
+            console.warn(
+              `[opencode-cairn] compaction hook failed open for session "${event.sessionID}": ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
           }
         }),
       );
 
       return async () => {
+        manager.dispose();
         for (const reg of disposables.reverse()) {
           await reg.dispose();
         }

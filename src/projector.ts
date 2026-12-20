@@ -1,4 +1,3 @@
-import type { SystemPart } from "@opencode/ai/effect";
 import type {
   SessionContext,
   SessionRequestMessage,
@@ -7,14 +6,19 @@ import {
   type AtomicTurnGroup,
   asToolCallId,
   asTurnId,
+  type CanonicalSessionState,
   type ContextSession,
   type HarnessHeader,
   type RequestProjection,
+  type SessionSnapshot,
   type TextBlock,
   type ToolResultBlock,
   type ToolUseBlock,
 } from "@sayedhfatimi/cairn/core";
+import { sanitizeCairnIdSegment } from "./session-manager.js";
 import type { CairnPluginOptions, OpenCodeSessionCursor } from "./types.js";
+
+export type SystemPart = SessionContext["system"][number];
 
 export const CAIRN_SYSTEM_METADATA_KEY = "cairnZone";
 export const CAIRN_CONTROL_METADATA_KEY = "cairnControl";
@@ -57,14 +61,30 @@ function serializeToolResultValue(result: unknown): string {
   ) {
     const typed = result as { readonly type: string; readonly value: unknown };
     if (typeof typed.value === "string") return typed.value;
+    if (typed.type === "content" && Array.isArray(typed.value)) {
+      const textParts: string[] = [];
+      for (const item of typed.value) {
+        if (
+          item !== null &&
+          typeof item === "object" &&
+          (item as { readonly type?: unknown }).type === "text" &&
+          typeof (item as { readonly text?: unknown }).text === "string"
+        ) {
+          textParts.push((item as { readonly text: string }).text);
+        }
+      }
+      if (textParts.length > 0) {
+        return textParts.join("\n");
+      }
+    }
     try {
-      return JSON.stringify(typed.value);
+      return JSON.stringify(typed.value) ?? "";
     } catch {
       return String(typed.value);
     }
   }
   try {
-    return JSON.stringify(result);
+    return JSON.stringify(result) ?? "";
   } catch {
     return String(result);
   }
@@ -79,6 +99,22 @@ function isErrorToolResult(result: unknown): boolean {
   );
 }
 
+function isRunningToolPart(part: unknown): boolean {
+  return (
+    part !== null &&
+    typeof part === "object" &&
+    (part as { readonly running?: unknown }).running === true
+  );
+}
+
+function isProviderExecutedCall(part: unknown): boolean {
+  return (
+    part !== null &&
+    typeof part === "object" &&
+    (part as { readonly providerExecuted?: unknown }).providerExecuted === true
+  );
+}
+
 /**
  * Given a slice start index in OpenCode's non-control messages array, snaps forward
  * so we NEVER slice inside an assistant(tool-call) + tool(tool-result) exchange.
@@ -88,8 +124,29 @@ export function snapToAtomicBoundary(
   rawStartIndex: number,
 ): number {
   let start = Math.max(0, Math.min(rawStartIndex, messages.length));
-  while (start < messages.length && messages[start]?.role === "tool") {
-    start += 1;
+  while (start < messages.length) {
+    const msg = messages[start];
+    if (msg === undefined) break;
+    if (msg.role === "tool") {
+      start += 1;
+      continue;
+    }
+    if (isOpenCodeControlMarker(msg)) {
+      let peek = start + 1;
+      while (peek < messages.length) {
+        const next = messages[peek];
+        if (next !== undefined && isOpenCodeControlMarker(next)) {
+          peek += 1;
+          continue;
+        }
+        break;
+      }
+      if (messages[peek]?.role === "tool") {
+        start = peek;
+        continue;
+      }
+    }
+    break;
   }
   return start;
 }
@@ -102,13 +159,21 @@ export function convertOpenCodeMessagesToTurns(
   messages: readonly SessionRequestMessage[],
   startOffset: number,
   nowMs: number,
+  initialTurnSeq = 0,
 ): {
   readonly turns: readonly AtomicTurnGroup[];
   readonly nextSyncedCount: number;
+  readonly nextTurnSeq: number;
 } {
   const turns: AtomicTurnGroup[] = [];
   let i = startOffset;
   let ts = nowMs;
+  let turnSeq = initialTurnSeq;
+
+  const allocTurnId = (msgIndex: number): ReturnType<typeof asTurnId> => {
+    turnSeq += 1;
+    return asTurnId(`oc-t${turnSeq}-m${msgIndex}`);
+  };
 
   while (i < messages.length) {
     const msg = messages[i];
@@ -124,7 +189,7 @@ export function convertOpenCodeMessagesToTurns(
       if (content.length > 0) {
         turns.push({
           kind: "user_turn",
-          turnId: asTurnId(`oc-msg-${i}`),
+          turnId: allocTurnId(i),
           content,
           timestamp: ts,
         });
@@ -135,13 +200,15 @@ export function convertOpenCodeMessagesToTurns(
     }
 
     if (msg.role === "assistant") {
-      const toolCalls = msg.content.filter((part) => part.type === "tool-call");
+      const toolCalls = msg.content.filter(
+        (part) => part.type === "tool-call" && !isProviderExecutedCall(part),
+      );
       if (toolCalls.length === 0) {
         const content = extractTextBlocks(msg);
         if (content.length > 0) {
           turns.push({
             kind: "assistant_turn",
-            turnId: asTurnId(`oc-msg-${i}`),
+            turnId: allocTurnId(i),
             content,
             timestamp: ts,
           });
@@ -152,38 +219,73 @@ export function convertOpenCodeMessagesToTurns(
       }
 
       const toolResultsById = new Map<string, ToolResultBlock>();
+      let hasRunningToolResult = false;
       let j = i + 1;
-      while (j < messages.length && messages[j]?.role === "tool") {
-        const toolMsg = messages[j];
-        if (toolMsg !== undefined) {
-          for (const part of toolMsg.content) {
-            if (part.type === "tool-result") {
-              toolResultsById.set(part.id, {
-                kind: "tool_result",
-                toolCallId: asToolCallId(part.id),
-                content: serializeToolResultValue(part.result),
-                isError: isErrorToolResult(part.result) ? true : undefined,
-              });
+      while (j < messages.length) {
+        const candidate = messages[j];
+        if (candidate === undefined) break;
+        if (isOpenCodeControlMarker(candidate)) {
+          j += 1;
+          continue;
+        }
+        if (candidate.role !== "tool") break;
+        for (const part of candidate.content) {
+          if (part.type === "tool-result") {
+            if (isRunningToolPart(part)) {
+              hasRunningToolResult = true;
+              continue;
             }
+            const sanitizedId = sanitizeCairnIdSegment(part.id, "tool");
+            const serialized = serializeToolResultValue(part.result);
+            toolResultsById.set(part.id, {
+              kind: "tool_result",
+              toolCallId: asToolCallId(sanitizedId),
+              content:
+                serialized.length > 0 ? serialized : "(empty tool output)",
+              ...(isErrorToolResult(part.result) ? { isError: true } : {}),
+            });
           }
         }
         j += 1;
       }
 
-      const allPaired = toolCalls.every(
-        (tc) => tc.type === "tool-call" && toolResultsById.has(tc.id),
-      );
+      const allPaired =
+        !hasRunningToolResult &&
+        toolCalls.every(
+          (tc) => tc.type === "tool-call" && toolResultsById.has(tc.id),
+        );
       if (!allPaired) {
-        break;
+        // Only wait when at the tail of the message list (tool execution still in flight).
+        // If subsequent messages already arrived, treat the orphaned call as aborted so
+        // syncedMessageCount never wedges permanently.
+        if (j >= messages.length) {
+          break;
+        }
+        const preamble = extractTextBlocks(msg);
+        if (preamble.length > 0) {
+          turns.push({
+            kind: "assistant_turn",
+            turnId: allocTurnId(i),
+            content: preamble,
+            timestamp: ts,
+          });
+          ts += 1;
+        }
+        i = j;
+        continue;
       }
 
       const preamble = extractTextBlocks(msg);
       const toolUses: ToolUseBlock[] = [];
       const toolResults: ToolResultBlock[] = [];
+      const seenCallIds = new Set<string>();
       for (const tc of toolCalls) {
         if (tc.type !== "tool-call") continue;
         const resultBlock = toolResultsById.get(tc.id);
         if (resultBlock === undefined) continue;
+        const sanitizedCallId = String(resultBlock.toolCallId);
+        if (seenCallIds.has(sanitizedCallId)) continue;
+        seenCallIds.add(sanitizedCallId);
         const meta =
           (
             tc as {
@@ -193,7 +295,7 @@ export function convertOpenCodeMessagesToTurns(
           ).providerMetadata ?? (tc as { readonly native?: unknown }).native;
         toolUses.push({
           kind: "tool_use",
-          toolCallId: asToolCallId(tc.id),
+          toolCallId: resultBlock.toolCallId,
           name: tc.name,
           input: tc.input,
           ...(meta !== null && typeof meta === "object"
@@ -206,7 +308,7 @@ export function convertOpenCodeMessagesToTurns(
       if (toolUses.length > 0) {
         turns.push({
           kind: "tool_exchange",
-          turnId: asTurnId(`oc-msg-${i}`),
+          turnId: allocTurnId(i),
           ...(preamble.length > 0 ? { assistantPreamble: preamble } : {}),
           toolUses,
           toolResults,
@@ -221,7 +323,7 @@ export function convertOpenCodeMessagesToTurns(
     i += 1;
   }
 
-  return { turns, nextSyncedCount: i };
+  return { turns, nextSyncedCount: i, nextTurnSeq: turnSeq };
 }
 
 /**
@@ -287,32 +389,157 @@ export function renderCairnSystemParts(
 }
 
 /**
+ * Renders Zones 2–3 from a read-only `SessionSnapshot` without running `prepareRequest()`
+ * (used both for blocked-request fallback and for OpenCode's `compaction` hook).
+ */
+export function renderCairnSystemPartsFromSnapshot(
+  snapshot: SessionSnapshot,
+  options?: { readonly includeInPlacePins?: boolean },
+): SystemPart[] {
+  const parts: SystemPart[] = [];
+
+  if (snapshot.livingPlan !== null) {
+    parts.push({
+      type: "text",
+      text: [
+        `## Living Plan (rev ${snapshot.livingPlan.revision})`,
+        snapshot.livingPlan.content,
+      ].join("\n"),
+      metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 2 },
+    });
+  }
+
+  const sections: string[] = [];
+  if (snapshot.consolidatedPins.length > 0) {
+    sections.push(
+      "### Active Pins (Authoritative Decisions)",
+      ...snapshot.consolidatedPins.map(
+        (pin) =>
+          `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}) ${pin.content}`,
+      ),
+    );
+  }
+  if (options?.includeInPlacePins === true && snapshot.inPlacePins.length > 0) {
+    sections.push(
+      "### Active Mid-Task Pins (In-Place Authoritative Decisions)",
+      ...snapshot.inPlacePins.map(
+        (pin) =>
+          `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}) ${pin.content}`,
+      ),
+    );
+  }
+  if (snapshot.activeLessons.length > 0) {
+    sections.push(
+      "### Lessons Learned",
+      ...snapshot.activeLessons.map(
+        (lesson) => `- [${lesson.lessonId}] ${lesson.content}`,
+      ),
+    );
+  }
+  if (snapshot.activeStubs.length > 0) {
+    sections.push(
+      "### Completed / Archived Tasks (Restorable via cairn_restore)",
+      ...snapshot.activeStubs.map(
+        (stub) =>
+          `- [${stub.outcome}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`,
+      ),
+    );
+  }
+
+  if (sections.length > 0) {
+    parts.push({
+      type: "text",
+      text: ["## Consolidated Survivors (cairn)", ...sections].join("\n"),
+      metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 3 },
+    });
+  }
+
+  return parts;
+}
+
+/** Collects all active Stage-1 mask placeholders for the current task directly from state. */
+function collectActiveTaskMaskMap(
+  state: CanonicalSessionState,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  if (state.activeTaskId === null) return map;
+  for (const batch of state.maskBatches) {
+    if (batch.taskId !== state.activeTaskId) continue;
+    for (const target of batch.targets) {
+      map.set(target.toolCallId, target.placeholder);
+    }
+  }
+  return map;
+}
+
+/**
  * Builds an optional Zone 4 context envelope for mid-task in-place Pins, restored archive
  * spans, provisional proposals, and non-blocking advisories without mutating Zones 1–3.
  */
 function buildZone4Envelope(
-  projection: RequestProjection,
+  projection: RequestProjection | null,
+  state: CanonicalSessionState,
   advisories: readonly string[],
-  restoredRefsInToolResults: ReadonlySet<string>,
+  suppressedRestoreRefs: ReadonlySet<string>,
 ): string | null {
   const lines: string[] = [];
+  const emittedRestoreRefs = new Set<string>();
 
-  for (const entry of projection.zone4WorkingMaterial) {
-    if (entry.kind === "in_place_pin") {
-      lines.push(
-        `[ACTIVE PIN (in-place, ${entry.pinId}, ${entry.pinKind})]: ${entry.content}`,
-      );
-    } else if (entry.kind === "restored_span") {
-      // When restored via the cairn_restore tool, the verbatim content is already present
-      // at its immutable turn position inside the tool-result; skip duplicating it at the tail.
-      if (restoredRefsInToolResults.has(entry.archiveRef)) {
-        continue;
+  if (projection !== null) {
+    for (const entry of projection.zone4WorkingMaterial) {
+      if (entry.kind === "in_place_pin") {
+        lines.push(
+          `[ACTIVE PIN (in-place, ${entry.pinId}, ${entry.pinKind})]: ${entry.content}`,
+        );
+      } else if (entry.kind === "restored_span") {
+        if (
+          suppressedRestoreRefs.has(entry.archiveRef) ||
+          emittedRestoreRefs.has(entry.archiveRef)
+        ) {
+          continue;
+        }
+        emittedRestoreRefs.add(entry.archiveRef);
+        lines.push(`[RESTORED ARCHIVE ${entry.archiveRef}]:`, entry.content);
+      } else if (entry.kind === "provisional_proposal") {
+        lines.push(
+          `${entry.marker} (${entry.proposalId}, ${entry.proposalKind}): ${entry.content}`,
+        );
       }
-      lines.push(`[RESTORED ARCHIVE ${entry.archiveRef}]:`, entry.content);
-    } else if (entry.kind === "provisional_proposal") {
-      lines.push(
-        `${entry.marker} (${entry.proposalId}, ${entry.proposalKind}): ${entry.content}`,
-      );
+    }
+  } else if (state.activeTaskId !== null) {
+    // Fallback when prepareRequest returned blocked: preserve in-place pins,
+    // restored spans, and provisional proposals (when in provisional mode).
+    for (const pin of state.pins.values()) {
+      if (
+        pin.status === "active" &&
+        pin.placement === "in-place" &&
+        pin.createdTaskId === state.activeTaskId
+      ) {
+        lines.push(
+          `[ACTIVE PIN (in-place, ${pin.pinId}, ${pin.kind})]: ${pin.content}`,
+        );
+      }
+    }
+    for (let i = state.restoredSpans.length - 1; i >= 0; i -= 1) {
+      const span = state.restoredSpans[i];
+      if (
+        span !== undefined &&
+        span.taskId === state.activeTaskId &&
+        !suppressedRestoreRefs.has(span.archiveRef) &&
+        !emittedRestoreRefs.has(span.archiveRef)
+      ) {
+        emittedRestoreRefs.add(span.archiveRef);
+        lines.push(`[RESTORED ARCHIVE ${span.archiveRef}]:`, span.content);
+      }
+    }
+    if (state.approvalMode === "provisional") {
+      for (const prop of state.proposals.values()) {
+        if (prop.status === "proposed") {
+          lines.push(
+            `[PROVISIONAL — UNAPPROVED] (${prop.proposalId}, ${prop.kind}): ${prop.payload.content}`,
+          );
+        }
+      }
     }
   }
 
@@ -343,13 +570,17 @@ function applyMaskedToolOutputs(
     let changed = false;
     const nextContent = msg.content.map((part) => {
       if (part.type !== "tool-result") return part;
-      const placeholder = maskedByCallId.get(part.id);
+      const sanitizedId = sanitizeCairnIdSegment(part.id, "tool");
+      const placeholder =
+        maskedByCallId.get(sanitizedId) ?? maskedByCallId.get(part.id);
       if (placeholder === undefined) return part;
       changed = true;
       return {
         ...part,
         result: {
-          type: "text" as const,
+          type: isErrorToolResult(part.result)
+            ? ("error" as const)
+            : ("text" as const),
           value: placeholder,
         },
       };
@@ -368,6 +599,7 @@ function hasAnyCairnFeatures(
   return (
     cursor.activeTaskStartIndex > 0 ||
     cursor.pendingBoundaryAdvance === true ||
+    snap.coldCacheMode === "confirm" ||
     snap.livingPlan !== null ||
     snap.consolidatedPins.length > 0 ||
     snap.inPlacePins.length > 0 ||
@@ -375,7 +607,8 @@ function hasAnyCairnFeatures(
     snap.activeStubs.length > 0 ||
     snap.pendingProposals.length > 0 ||
     snap.restoredSpanCount > 0 ||
-    snap.maskBatchCount > 0
+    snap.maskBatchCount > 0 ||
+    snap.compactionCount > 0
   );
 }
 
@@ -392,6 +625,14 @@ function resolveZone23Placement(
     return "leading-message";
   }
   return "system";
+}
+
+function isRestoreToolName(name: string): boolean {
+  return (
+    name === "cairn_restore" ||
+    name.endsWith("_cairn_restore") ||
+    name.endsWith(".cairn_restore")
+  );
 }
 
 export interface ProjectContextResult {
@@ -420,45 +661,76 @@ export async function projectOpenCodeContext(params: {
     (m) => !isCairnControlMessage(m),
   );
 
-  let activeTaskStartIndex = Math.min(
-    params.cursor.activeTaskStartIndex,
-    visibleMessages.length,
-  );
-  let syncedMessageCount = Math.min(
-    params.cursor.syncedMessageCount,
-    visibleMessages.length,
+  // Detect OpenCode compaction or revert (message history shrank below our synced cursor)
+  const historyShrank =
+    visibleMessages.length < params.cursor.syncedMessageCount;
+  let activeTaskStartIndex = historyShrank
+    ? 0
+    : Math.min(params.cursor.activeTaskStartIndex, visibleMessages.length);
+  let syncedMessageCount = historyShrank
+    ? 0
+    : Math.min(params.cursor.syncedMessageCount, visibleMessages.length);
+  let nextTurnSeq = Math.max(
+    params.cursor.nextTurnSeq ?? 0,
+    session.state.turns.size,
   );
 
-  if (params.cursor.pendingBoundaryAdvance === true) {
-    const trailingIsUser =
-      visibleMessages.length > 0 &&
-      visibleMessages[visibleMessages.length - 1]?.role === "user";
-    const boundary = trailingIsUser
-      ? visibleMessages.length - 1
-      : visibleMessages.length;
-    activeTaskStartIndex = snapToAtomicBoundary(visibleMessages, boundary);
+  if (params.cursor.pendingBoundaryAdvance === true && !historyShrank) {
+    // When cairn already observed prior turns (lastObservedMessageCount > 0), scan forward
+    // from lastObservedMessageCount past any closing assistant/tool/system messages to the
+    // first new user message of the next task (never slicing to []).
+    // When lastObservedMessageCount === 0 (e.g. cairn activated mid-session right before
+    // /cairn close, or right after compaction), scan backward from the end to the trailing
+    // user message so prior task history is properly pruned.
+    let boundary = -1;
+    if (params.cursor.lastObservedMessageCount > 0) {
+      const searchFrom = Math.min(
+        params.cursor.lastObservedMessageCount,
+        visibleMessages.length,
+      );
+      for (let idx = searchFrom; idx < visibleMessages.length; idx += 1) {
+        if (visibleMessages[idx]?.role === "user") {
+          boundary = idx;
+          break;
+        }
+      }
+    }
+    if (boundary === -1) {
+      for (let idx = visibleMessages.length - 1; idx >= 0; idx -= 1) {
+        if (visibleMessages[idx]?.role === "user") {
+          boundary = idx;
+          break;
+        }
+      }
+    }
+    if (boundary >= 0) {
+      activeTaskStartIndex = snapToAtomicBoundary(visibleMessages, boundary);
+    }
     syncedMessageCount = Math.max(syncedMessageCount, activeTaskStartIndex);
   }
 
-  const { turns, nextSyncedCount } = convertOpenCodeMessagesToTurns(
+  const converted = convertOpenCodeMessagesToTurns(
     visibleMessages,
     syncedMessageCount,
     nowMs,
+    nextTurnSeq,
   );
-  for (const turn of turns) {
+  for (const turn of converted.turns) {
     if (turn.kind === "assistant_turn") {
       await session.recordResponse(turn);
     } else {
       await session.recordTurn(turn);
     }
   }
-  syncedMessageCount = nextSyncedCount;
+  syncedMessageCount = converted.nextSyncedCount;
+  nextTurnSeq = converted.nextTurnSeq;
 
   const modelId = `${event.model.providerID}/${event.model.id}`;
   const updatedCursor: OpenCodeSessionCursor = {
     activeTaskStartIndex,
     syncedMessageCount,
     lastObservedMessageCount: visibleMessages.length,
+    nextTurnSeq,
     pendingBoundaryAdvance: false,
     acknowledgeNextColdCache: false,
     lastModelId: modelId,
@@ -487,16 +759,50 @@ export async function projectOpenCodeContext(params: {
     };
   }
 
+  // Avoid double-counting the trailing user message when it was already recorded into activeTask.
   const lastMsg = visibleMessages[visibleMessages.length - 1];
+  const trailingUserAlreadySynced =
+    lastMsg !== undefined &&
+    lastMsg.role === "user" &&
+    syncedMessageCount >= visibleMessages.length;
   const pendingInput: TextBlock[] =
-    lastMsg !== undefined && lastMsg.role === "user"
+    lastMsg !== undefined &&
+    lastMsg.role === "user" &&
+    !trailingUserAlreadySynced
       ? extractTextBlocks(lastMsg)
       : [];
 
-  const prepared = await session.prepareRequest(header, pendingInput, {
-    autoCompact: autoMask,
+  // Run Stage-1 deterministic masking explicitly when autoMask is enabled (never silently
+  // triggering unprojected Stage-2 LLM compaction inside prepareRequest).
+  let prepared = await session.prepareRequest(header, pendingInput, {
+    autoCompact: false,
     acknowledgeColdCache: params.cursor.acknowledgeNextColdCache === true,
   });
+
+  const zone4TotalTokens =
+    prepared.telemetry.zoneTokens.zone4WorkingMaterial +
+    prepared.telemetry.zoneTokens.pendingInput;
+  const shouldRunStage1 =
+    autoMask &&
+    ((prepared.status === "ready" &&
+      zone4TotalTokens > session.state.budget.compactionThreshold) ||
+      (prepared.status === "blocked" &&
+        prepared.reason.kind === "BudgetConflict" &&
+        prepared.reason.cause === "working_material_overflow"));
+
+  const initialAdvisories = prepared.advisories;
+  if (shouldRunStage1) {
+    const masked = await session.compactWorkingMaterial({
+      runStage1: true,
+      runStage2: false,
+    });
+    if (masked.stage1MaskedCount > 0) {
+      prepared = await session.prepareRequest(header, pendingInput, {
+        autoCompact: false,
+        acknowledgeColdCache: params.cursor.acknowledgeNextColdCache === true,
+      });
+    }
+  }
 
   if (!activeFeatures && session.state.maskBatches.length === 0) {
     event.messages = visibleMessages;
@@ -513,7 +819,11 @@ export async function projectOpenCodeContext(params: {
   }
 
   const advisories: string[] = [];
-  for (const adv of prepared.advisories) {
+  const seenAdvisoryKeys = new Set<string>();
+  for (const adv of [...prepared.advisories, ...initialAdvisories]) {
+    const key = `${adv.kind}:${adv.message}`;
+    if (seenAdvisoryKeys.has(key)) continue;
+    seenAdvisoryKeys.add(key);
     advisories.push(adv.message);
   }
 
@@ -534,8 +844,12 @@ export async function projectOpenCodeContext(params: {
     event.model.providerID,
     options.zone23Placement,
   );
+  // Even when prepareRequest is blocked (ColdCacheConfirmation / BudgetConflict), NEVER strip
+  // authoritative Zones 2–3 from the outbound request.
   const cairnSystemParts =
-    projection !== null ? renderCairnSystemParts(projection) : [];
+    projection !== null
+      ? renderCairnSystemParts(projection)
+      : renderCairnSystemPartsFromSnapshot(session.inspect());
 
   if (placement === "system" && cairnSystemParts.length > 0) {
     event.system = [...baseSystem, ...cairnSystemParts];
@@ -548,7 +862,103 @@ export async function projectOpenCodeContext(params: {
     activeTaskStartIndex,
   );
   const prunedMessageCount = activeTaskStartIndex;
-  let projectedMessages = visibleMessages.slice(activeTaskStartIndex);
+  const slicedMessages = visibleMessages.slice(activeTaskStartIndex);
+
+  // Collect Stage-1 masks (falling back to session.state.maskBatches when prepareRequest blocked)
+  const maskedMap =
+    projection !== null
+      ? (() => {
+          const m = new Map<string, string>();
+          for (const entry of projection.zone4WorkingMaterial) {
+            if (
+              entry.kind === "turn_group" &&
+              entry.maskedToolOutputs !== undefined
+            ) {
+              for (const mask of entry.maskedToolOutputs) {
+                m.set(mask.toolCallId, mask.placeholder);
+              }
+            }
+          }
+          return m;
+        })()
+      : collectActiveTaskMaskMap(session.state);
+
+  // Track cairn_restore tool-results that were intentionally Stage-1 masked so masking a huge
+  // restored archive doesn't immediately re-inject it into `<cairn_working_context>` unless a
+  // newer SpanRestored event exists after the mask batch.
+  const latestMaskSeqByRef = new Map<string, number>();
+  const activeTaskId = session.state.activeTaskId;
+  for (const msg of slicedMessages) {
+    if (msg.role !== "tool") continue;
+    for (const part of msg.content) {
+      if (
+        part.type !== "tool-result" ||
+        !isRestoreToolName(part.name) ||
+        isErrorToolResult(part.result) ||
+        isRunningToolPart(part)
+      ) {
+        continue;
+      }
+      const sanitizedId = sanitizeCairnIdSegment(part.id, "tool");
+      if (!maskedMap.has(sanitizedId) && !maskedMap.has(part.id)) continue;
+      const rawText = serializeToolResultValue(part.result);
+      const match = rawText.match(/^Restored (cairn:\/\/[^\s]+)/);
+      if (match?.[1] && activeTaskId !== null) {
+        const ref = match[1];
+        for (const batch of session.state.maskBatches) {
+          if (batch.taskId !== activeTaskId) continue;
+          if (
+            batch.targets.some(
+              (t) => t.toolCallId === sanitizedId || t.toolCallId === part.id,
+            )
+          ) {
+            latestMaskSeqByRef.set(
+              ref,
+              Math.max(latestMaskSeqByRef.get(ref) ?? 0, batch.createdSeq),
+            );
+          }
+        }
+      }
+    }
+  }
+
+  let projectedMessages = applyMaskedToolOutputs(slicedMessages, maskedMap);
+
+  // Detect archiveRefs already returned verbatim by an unmasked cairn_restore tool-result
+  // (or intentionally masked without a newer manual restore) so we never duplicate large
+  // archives into `<cairn_working_context>`.
+  const suppressedRestoreRefs = new Set<string>();
+  for (const msg of projectedMessages) {
+    if (msg.role !== "tool") continue;
+    for (const part of msg.content) {
+      if (
+        part.type !== "tool-result" ||
+        !isRestoreToolName(part.name) ||
+        isErrorToolResult(part.result) ||
+        isRunningToolPart(part)
+      ) {
+        continue;
+      }
+      const text = serializeToolResultValue(part.result);
+      const match = text.match(/^Restored (cairn:\/\/[^\s]+)/);
+      if (match?.[1]) {
+        suppressedRestoreRefs.add(match[1]);
+      }
+    }
+  }
+  for (const [ref, maskSeq] of latestMaskSeqByRef) {
+    const hasNewerRestore =
+      activeTaskId !== null &&
+      session.state.restoredSpans.some(
+        (s) =>
+          s.taskId === activeTaskId &&
+          s.archiveRef === ref &&
+          s.createdSeq > maskSeq,
+      );
+    if (!hasNewerRestore) {
+      suppressedRestoreRefs.add(ref);
+    }
+  }
 
   // For providers with atomic systemInstruction caching (e.g. Gemini), prepend Zones 2–3
   // into the leading user message so Zone 1 (event.system) stays 100% immutable across closeTask.
@@ -581,64 +991,35 @@ export async function projectOpenCodeContext(params: {
     }
   }
 
-  const maskedMap = new Map<string, string>();
-  if (projection !== null) {
-    for (const entry of projection.zone4WorkingMaterial) {
-      if (
-        entry.kind === "turn_group" &&
-        entry.maskedToolOutputs !== undefined
-      ) {
-        for (const mask of entry.maskedToolOutputs) {
-          maskedMap.set(mask.toolCallId, mask.placeholder);
-        }
-      }
-    }
-  }
-  projectedMessages = applyMaskedToolOutputs(projectedMessages, maskedMap);
-
-  // Detect archiveRefs already returned verbatim by an unmasked cairn_restore tool-result
-  // in the active task so we never duplicate large archives into the moving Zone 4 tail.
-  const restoredRefsInToolResults = new Set<string>();
-  for (const msg of projectedMessages) {
-    if (msg.role !== "tool") continue;
-    for (const part of msg.content) {
-      if (part.type !== "tool-result") continue;
-      if (
-        part.name !== "cairn_restore" &&
-        !part.name.endsWith("_cairn_restore") &&
-        !part.name.endsWith(".cairn_restore")
-      ) {
-        continue;
-      }
-      const text = serializeToolResultValue(part.result);
-      const match = text.match(/^Restored (cairn:\/\/[^\s]+)/);
-      if (match?.[1]) {
-        restoredRefsInToolResults.add(match[1]);
-      }
-    }
-  }
-
-  const envelope =
-    projection !== null
-      ? buildZone4Envelope(projection, advisories, restoredRefsInToolResults)
-      : advisories.length > 0
-        ? advisories.join("\n")
-        : null;
+  const envelope = buildZone4Envelope(
+    projection,
+    session.state,
+    advisories,
+    suppressedRestoreRefs,
+  );
   if (envelope !== null) {
-    const envelopeMessage = {
-      role: "user" as const,
-      content: [{ type: "text" as const, text: envelope }],
-    } as unknown as SessionRequestMessage;
-
     const lastIdx = projectedMessages.length - 1;
-    if (lastIdx >= 0 && projectedMessages[lastIdx]?.role === "user") {
+    const lastProjected = lastIdx >= 0 ? projectedMessages[lastIdx] : undefined;
+    if (lastProjected !== undefined && lastProjected.role === "user") {
+      // Merge into trailing user message's content parts to avoid consecutive `user` messages.
       projectedMessages = [
         ...projectedMessages.slice(0, lastIdx),
-        envelopeMessage,
-        projectedMessages[lastIdx] as SessionRequestMessage,
+        {
+          ...lastProjected,
+          content: [
+            { type: "text" as const, text: envelope },
+            ...lastProjected.content,
+          ],
+        } as unknown as SessionRequestMessage,
       ];
     } else {
-      projectedMessages = [...projectedMessages, envelopeMessage];
+      projectedMessages = [
+        ...projectedMessages,
+        {
+          role: "user" as const,
+          content: [{ type: "text" as const, text: envelope }],
+        } as unknown as SessionRequestMessage,
+      ];
     }
   }
 

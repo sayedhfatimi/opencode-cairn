@@ -50,7 +50,7 @@ You don't need to write upfront sprint plans or memorize commands. Just chat and
 
 # 3. Want the agent to remember an exact contract before you close? Let it do the typing:
 > Propose a pin with the validateToken signature and error codes we settled on.
-/cairn approve prop_...
+/cairn approve prop-...
 # (Or jot a quick plain-English note yourself: /cairn pin JWT aud must stay "checkout-api")
 
 # 4. Keep chatting on the next task. Zone 4 is now clean, pinned decisions stay in Zone 3,
@@ -68,7 +68,7 @@ Because `/cairn` commands are deterministic, zero-LLM-cost (`resume: false`), an
 /cairn plan Checkout service refactor: (1) validator, (2) pricing, (3) ledger, (4) router
 # ... worker subsession runs Task 1 (reads, edits, runs tests, calls cairn_propose_pin) ...
 /cairn inspect
-/cairn approve prop_...     # or inject exact contracts directly with /cairn pin ...
+/cairn approve prop-...     # or inject exact contracts directly with /cairn pin ...
 /cairn close Task 1: validator fixed and tests passing
 # ... Task 2 runs on the same warm session with an empty Zone 4 and approved contracts in Zone 3 ...
 ```
@@ -82,11 +82,11 @@ Read the full **[User Guide & Configuration Reference (docs/usage.md)](docs/usag
 `opencode-cairn` hooks into OpenCode V2's first-class `@opencode/plugin` lifecycle without mutating OpenCode's persisted UI transcript:
 
 - **`ctx.session.hook("context")`:**
-  - Appends `cairn` **Zone 2 (Living Plan)** and **Zone 3 (Consolidated Survivors: Active Pins, capped Lessons, Task Stubs)** onto `event.system` — aligning directly with OpenCode's `cache-policy.ts` automatic breakpoints on `system[0]` and `system[last]`.
+  - Projects `cairn` **Zone 2 (Living Plan)** and **Zone 3 (Consolidated Survivors: Active Pins, capped Lessons, Task Stubs)** onto `event.system` for Anthropic/OpenAI (aligning with OpenCode's `cache-policy.ts` breakpoints on `system[0]` and `system[last]`), or into `event.messages[0]` on `google`/`google-vertex` (`zone23Placement: "auto"`) so Gemini's `systemInstruction` stays 100% immutable across task closes.
   - Projects **Zone 4 (Active Working Material)** onto `event.messages`: prunes closed-task turns at atomic tool-call boundaries (zero summarization), applies deterministic Stage-1 batch observation masking to oversized older tool outputs with restorable `ArchiveRef` placeholders, and injects mid-task in-place Pins and restored archive spans without invalidating Zones 1–3.
-  - Passes through untouched when no `cairn` features are active (zero-harm baseline).
-- **`ctx.session.hook("compaction")`:** Preserves `cairn`'s Living Plan, Active Pins, Lessons, and Task Stubs if OpenCode runs compaction.
-- **`/cairn` slash command:** Human-authoritative controls (`/cairn plan`, `/cairn pin`, `/cairn close`, `/cairn abandon`, `/cairn restore`, `/cairn approve`, `/cairn reject`, `/cairn mask`, `/cairn inspect`, `/cairn mode`, `/cairn cold-cache`, `/cairn ack`, `/cairn reset`).
+  - Passes through untouched with zero storage writes when no `cairn` features are active (zero-harm baseline).
+- **`ctx.session.hook("compaction")`:** Preserves `cairn`'s Living Plan, Active Pins (including in-place pins), Lessons, and Task Stubs read-only from `inspect()` if OpenCode runs compaction, and resets message cursors cleanly.
+- **`/cairn` slash command:** Human-authoritative controls (`/cairn plan`, `/cairn pin`, `/cairn unpin`, `/cairn lesson`, `/cairn close`, `/cairn abandon`, `/cairn restore`, `/cairn approve`, `/cairn reject`, `/cairn mask`, `/cairn inspect`, `/cairn mode`, `/cairn cold-cache`, `/cairn ack`, `/cairn reset`, `/cairn help`).
 - **Model-callable tools:** `cairn_inspect`, `cairn_propose_pin`, `cairn_propose_lesson`, `cairn_propose_plan_update`, and `cairn_restore` — enforcing `cairn`'s epistemic authority rule (model proposals remain `derived` until explicitly approved via `/cairn approve <id>`).
 
 ## Live Verified Benchmarks (`opencode v2.6.4`)
