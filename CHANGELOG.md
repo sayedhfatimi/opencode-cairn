@@ -2,6 +2,23 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.5.0 (2026-12-20)
+
+### Features
+
+- **Upgraded to `@sayedhfatimi/cairn@^0.7.0` with 3-tier opt-in `controllerMode` (`src/types.ts`, `src/tools.ts`, `src/commands.ts`, `src/plugin.ts`, `src/session-manager.ts`, `src/projector.ts`):**
+  - Added `controllerMode?: "human" | "reversible" | "autonomous"` (default `"human"`) in plugin options (sanitized on load) and `/cairn controller <human|reversible|autonomous>`.
+  - Registered `cairn_close_task` & `cairn_abandon_task` (`reversible` + `autonomous`) and `cairn_pin`, `cairn_unpin`, `cairn_supersede_pin` (`autonomous` only), stripping disallowed tools from `event.tools` on every `context` hook so `"human"` mode adds **zero** extra Zone 1 tool-schema tokens and enforcing strict mode allowlists at execution time.
+  - Added in-memory LRU `observedMessages` tracking (zero storage writes on idle sessions) so autonomous mid-turn `cairn_close_task` archives first-action turns losslessly, preserves a fresh Task N+1 human prompt (while archiving and pruning trailing `<background-result>` turns), and inserts a minimal Anthropic-safe user boundary even when OpenCode system control markers precede an assistant-first tool turn.
+  - Rendered `[MODEL]` provenance tags across Zone 3, Zone 4, `/cairn inspect`, and `cairn_inspect`, with core `fold()` strictly protecting human Pins from `model_autonomous` mutation.
+- **Automatic parent → child read-only Zone 2–3 inheritance & cross-session `cairn_restore` (`src/plugin.ts`, `src/session-manager.ts`, `src/projector.ts`, `src/tools.ts`, `src/commands.ts`):**
+  - Added `inheritParentContext?: "readonly" | "off"` (default `"readonly"`). Child sessions spawned under an active `cairn` parent (discovered via `ctx.session.get({ sessionID }).parentID` with cycle guard and non-poisoning transient error handling) inherit parent Zones 2–3 read-only — with zero child storage writes when idle, retained alongside child Zones 2–3 if the child activates `cairn`, surfaced in both `cairn_inspect` and `/cairn inspect`, and respecting `zone23Placement` (including Gemini `leading-message`).
+  - Extended `cairn_restore` (`readArchiveWithInheritance`) to resolve ancestor `ArchiveRef`s read-only while rejecting unrelated sessions and acquiring at most one session lock at a time (eliminating cross-session AB-BA deadlock risk).
+- **Stage-1 `<background-result>` observation masking (`src/projector.ts`, `src/types.ts`, `src/session-manager.ts`):**
+  - Added strictly anchored `classifyOpenCodeSyntheticTurn` + `isOpenCodeBackgroundResultMessage` and wired it into Stage-1 `compactWorkingMaterial()` and `/cairn mask` under `Stage1CacheEconomics`, reclaiming stale oversized OpenCode `<background-result>` subagent return envelopes into restorable `ArchiveRef` placeholders while leaving human turns and quoted text untouched.
+  - Added `turnSeqFloor` cursor tracking (advanced on compaction and history shrinkage) plus exact recorded-text verification in `applyStage1Masks()` so pre-compaction masks can never alias fresh post-compaction `<background-result>` turns at reused indices.
+- **Tests:** Added `tests/autonomous-and-inheritance.test.ts` covering all 3 controller tiers, human-pin protection, mid-turn autonomous close, parent → child inheritance (idle + active child + Gemini + `/cairn inspect` + security boundary + cycle guard + opt-out + transient failure recovery), and `<background-result>` Stage-1 masking + post-compaction safety (**21/21 tests, 219 expect() calls passing**).
+
 ## 0.4.0 (2026-12-20)
 
 ### Features
