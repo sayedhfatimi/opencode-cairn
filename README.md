@@ -34,6 +34,19 @@ Or add it to your `opencode.jsonc`:
 
 For local development against a checkout, point `"package"` at the local directory path (e.g. `"/absolute/path/to/opencode-cairn"`).
 
+## Quickstart Workflow
+
+```text
+/cairn plan Implement checkout service: (1) validator, (2) pricing, (3) ledger, (4) router
+# ... work on Task 1 normally (read files, edit, run tests) ...
+/cairn pin validator.ts exports validateToken(token, nowMs) enforcing aud="checkout-api" & expMs>nowMs
+/cairn close Task 1: validateToken fixed and tests green
+# ... Task 2 starts with an empty Zone 4, promoted Pins in Zone 3, and intact OpenCode UI history ...
+/cairn inspect
+```
+
+Read the full **[User Guide & Configuration Reference (docs/usage.md)](docs/usage.md)** for the complete `/cairn` command reference, model tools (`cairn_propose_*`, `cairn_restore`), `opencode.jsonc` options, provider notes, and best practices.
+
 ## How It Works
 
 `opencode-cairn` hooks into OpenCode V2's first-class `@opencode/plugin` lifecycle without mutating OpenCode's persisted UI transcript:
