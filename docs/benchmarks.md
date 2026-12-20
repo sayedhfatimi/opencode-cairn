@@ -68,7 +68,7 @@ Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,go
 | ------------------------------ | ----------: | ------------: | ------------: | ---------: | -----------: | ---------------: | ---------------: | -----------------: | ------------------: |
 | `anthropic/claude-sonnet-4-6`  |   1,053,260 |       394,638 |     **62.5%** |   $0.59401 |     $0.40878 |        **31.2%** |         **PASS** |           **PASS** |            **PASS** |
 | `openai/gpt-5.4-mini`          |     832,149 |       345,554 |     **58.5%** |   $0.24948 |     $0.14320 |        **42.6%** |         **PASS** |           **PASS** |            **PASS** |
-| `google/gemini-3.5-flash-lite` |     978,110 |       501,511 |     **48.7%** |   $0.06254 |     $0.07262 | −16.1% _(+1.0¢)_ |         **PASS** |           **PASS** |            **PASS** |
+| `google/gemini-3.5-flash-lite` |     978,662 |       478,471 |     **51.1%** |   $0.06159 |     $0.06492 | −5.4% _(+0.33¢)_ |         **PASS** |           **PASS** |            **PASS** |
 
 ### Per-Task Progression (`anthropic/claude-sonnet-4-6`)
 
@@ -96,22 +96,22 @@ Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,go
 | Task 7 (`ledger.ts` + proposal)   |     +141,375 |            671,861 |   $0.21007 |        +84,115 |              303,068 |     $0.11306 |
 | Task 8 (`router.ts` + full suite) |     +160,288 |            832,149 |   $0.24948 |        +42,486 |              345,554 |     $0.14320 |
 
-### Per-Task Progression (`google/gemini-3.5-flash-lite`)
+### Per-Task Progression (`google/gemini-3.5-flash-lite`, with immutable `systemInstruction`)
 
 | Task                              | Stock Step Δ | Stock Cumul. Input | Stock Cost | `cairn` Step Δ | `cairn` Cumul. Input | `cairn` Cost |
 | --------------------------------- | -----------: | -----------------: | ---------: | -------------: | -------------------: | -----------: |
-| Task 1 (`validator.ts`)           |      +37,247 |             37,247 |   $0.00579 |        +48,380 |               48,380 |     $0.00713 |
-| Task 2 (`pricing.ts`)             |      +63,401 |            100,648 |   $0.01261 |        +47,005 |               95,385 |     $0.01465 |
-| Task 3 (`coupon.ts`)              |      +99,705 |            200,353 |   $0.01930 |        +39,421 |              134,806 |     $0.02076 |
-| Task 4 (`tax.ts`)                 |     +117,750 |            318,103 |   $0.02647 |        +73,996 |              208,802 |     $0.03174 |
-| Task 5 (`ratelimit.ts`)           |     +136,505 |            454,608 |   $0.03427 |        +52,419 |              261,221 |     $0.03885 |
-| Task 6 (`webhook.ts`)             |     +154,715 |            609,323 |   $0.04257 |        +52,013 |              313,234 |     $0.04713 |
-| Task 7 (`ledger.ts` + proposal)   |     +172,791 |            782,114 |   $0.05127 |       +100,913 |              414,147 |     $0.06104 |
-| Task 8 (`router.ts` + full suite) |     +195,996 |            978,110 |   $0.06254 |        +87,364 |              501,511 |     $0.07262 |
+| Task 1 (`validator.ts`)           |      +37,247 |             37,247 |   $0.00470 |        +48,475 |               48,475 |     $0.00676 |
+| Task 2 (`pricing.ts`)             |      +63,421 |            100,668 |   $0.01154 |        +58,064 |              106,539 |     $0.01521 |
+| Task 3 (`coupon.ts`)              |      +99,737 |            200,405 |   $0.01824 |        +39,495 |              146,034 |     $0.02128 |
+| Task 4 (`tax.ts`)                 |     +117,808 |            318,213 |   $0.02544 |        +50,718 |              196,752 |     $0.02915 |
+| Task 5 (`ratelimit.ts`)           |     +136,591 |            454,804 |   $0.03325 |        +52,529 |              249,281 |     $0.03627 |
+| Task 6 (`webhook.ts`)             |     +154,807 |            609,611 |   $0.04156 |        +70,162 |              319,443 |     $0.04574 |
+| Task 7 (`ledger.ts` + proposal)   |     +172,895 |            782,506 |   $0.05028 |       +101,296 |              420,739 |     $0.05715 |
+| Task 8 (`router.ts` + full suite) |     +196,156 |            978,662 |   $0.06159 |        +57,732 |              478,471 |     $0.06492 |
 
 ## Engineering Takeaways
 
 1. **Flat $O(N)$ scaling on real coding loops:** Across the 8-task sprint, Anthropic dropped from **1.05M → 395k input tokens (−62.5%, −31.2% USD cost)** and OpenAI dropped from **832k → 346k input tokens (−58.5%, −42.6% USD cost)**, with Task 8's prompt footprint **73.5%–75.2% smaller** than stock OpenCode and 100% `bun test` pass rates.
 2. **Zero accuracy penalty & working epistemic governance:** Every provider passed all 8 `bun:test` suites, completed the live `cairn_propose_pin` → `/cairn approve` handoff, and passed `cairn_restore` lossless archive recovery in Benchmark A.
-3. **Provider-specific cache mechanics (why Gemini saved 48.7% tokens yet cost +1.0¢ on Benchmark B):** Unlike Anthropic (explicit multi-breakpoint `system[]` caching) and OpenAI (automatic 128-token hierarchical prefix caching), Gemini's implicit cache has no partial prefix breakpoints inside `systemInstruction`. Mutating Zone 3 inside `systemInstruction` on each `/cairn close` caused Gemini to re-read OpenCode's ~11k-token Zone 1 uncached on Turn 1 of each new task (`183k` uncached vs. `97k` uncached in Stock). On larger per-task reads (Benchmark A, 12 KB files), Gemini still saved **72.2% input tokens and 18.4% USD cost**.
+3. **Provider-aware Zone 2–3 placement (`zone23Placement: "auto"`):** Keeping `event.system` (`systemInstruction`) 100% immutable on `google`/`google-vertex` models and placing Zones 2–3 in the leading user message cut Gemini's Benchmark B `cairn` cost by **10.6%** ($0.07262 → $0.06492), improved input savings to **51.1%**, and cut Task 8 prompt size by **70.6%** (+57.7k vs. +196.2k). The remaining 0.33¢ warm-cache delta on a 6-cent Flash-Lite sprint reflects Gemini Flash-Lite's ultra-low cached-read rate ($0.025/M) plus `cairn` running the extra `cairn_propose_pin` turn on Task 7 that stock skips; on larger reads (Benchmark A) or after any cold-cache break, Gemini saves both tokens (**72.2%**) and cost (**18.4%**).
 4. **Pin exported interfaces:** Including exact exported function signatures in Pins prevented unnecessary re-reads of closed modules on Task 8 (`router.ts`).

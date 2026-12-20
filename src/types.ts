@@ -24,8 +24,17 @@ export interface CairnPluginOptions {
   readonly budget?: Partial<BudgetConfig>;
   /** Whether to run Stage-1 deterministic batch masking automatically under pressure. Defaults to true. */
   readonly autoMask?: boolean;
-  /** Whether to pass OpenAI promptCacheKey / cache affinity options when unset. Defaults to true. */
+  /** Whether to pass OpenAI promptCacheKey / cache affinity options when unset. Defaults to false (OpenCode manages affinity natively). */
   readonly setCacheAffinity?: boolean;
+  /**
+   * Where cairn places Zone 2 (Living Plan) and Zone 3 (Consolidated Survivors):
+   * - "auto" (default): appends to `event.system` for Anthropic/OpenAI/etc., and places in a leading
+   *   `event.messages[0]` block for `google`/`google-vertex` so Gemini's implicit cache keeps Zone 1
+   *   (`systemInstruction`) 100% immutable across `/cairn close` boundaries.
+   * - "system": always append Zones 2–3 to `event.system`.
+   * - "leading-message": always keep `event.system` immutable and place Zones 2–3 at `event.messages[0]`.
+   */
+  readonly zone23Placement?: "auto" | "system" | "leading-message";
   /** Optional model ref string (e.g. { providerID: "anthropic", id: "claude-haiku-4-5" }) for Stage-2 compaction & consolidation. */
   readonly summarizerModel?: {
     readonly providerID: string;

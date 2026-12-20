@@ -373,6 +373,21 @@ function hasAnyCairnFeatures(
   );
 }
 
+function resolveZone23Placement(
+  providerID: string,
+  configured: CairnPluginOptions["zone23Placement"],
+): "system" | "leading-message" {
+  if (configured === "system" || configured === "leading-message") {
+    return configured;
+  }
+  // Gemini's implicit cache invalidates systemInstruction when any part mutates; keeping
+  // event.system immutable preserves 100% Zone 1 cache hits across /cairn close boundaries.
+  if (providerID === "google" || providerID === "google-vertex") {
+    return "leading-message";
+  }
+  return "system";
+}
+
 export interface ProjectContextResult {
   readonly cursor: OpenCodeSessionCursor;
   readonly prunedMessageCount: number;
@@ -509,8 +524,14 @@ export async function projectOpenCodeContext(params: {
     );
   }
 
-  if (projection !== null) {
-    const cairnSystemParts = renderCairnSystemParts(projection);
+  const placement = resolveZone23Placement(
+    event.model.providerID,
+    options.zone23Placement,
+  );
+  const cairnSystemParts =
+    projection !== null ? renderCairnSystemParts(projection) : [];
+
+  if (placement === "system" && cairnSystemParts.length > 0) {
     event.system = [...baseSystem, ...cairnSystemParts];
   } else {
     event.system = baseSystem;
@@ -522,6 +543,37 @@ export async function projectOpenCodeContext(params: {
   );
   const prunedMessageCount = activeTaskStartIndex;
   let projectedMessages = visibleMessages.slice(activeTaskStartIndex);
+
+  // For providers with atomic systemInstruction caching (e.g. Gemini), prepend Zones 2–3
+  // into the leading user message so Zone 1 (event.system) stays 100% immutable across closeTask.
+  if (placement === "leading-message" && cairnSystemParts.length > 0) {
+    const zone23Block = [
+      "<cairn_session_context>",
+      ...cairnSystemParts.map((p) => p.text),
+      "</cairn_session_context>",
+    ].join("\n\n");
+    const first = projectedMessages[0];
+    if (first !== undefined && first.role === "user") {
+      projectedMessages = [
+        {
+          ...first,
+          content: [
+            { type: "text" as const, text: zone23Block },
+            ...first.content,
+          ],
+        } as unknown as SessionRequestMessage,
+        ...projectedMessages.slice(1),
+      ];
+    } else {
+      projectedMessages = [
+        {
+          role: "user" as const,
+          content: [{ type: "text" as const, text: zone23Block }],
+        } as unknown as SessionRequestMessage,
+        ...projectedMessages,
+      ];
+    }
+  }
 
   const maskedMap = new Map<string, string>();
   if (projection !== null) {

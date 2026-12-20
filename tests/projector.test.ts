@@ -281,6 +281,66 @@ describe("projectOpenCodeContext", () => {
     expect(snapToAtomicBoundary(msgs, 2)).toBe(3);
     expect(snapToAtomicBoundary(msgs, 1)).toBe(1);
   });
+
+  test("keeps event.system 100% immutable on google/Gemini models and places Zones 2–3 in leading message", async () => {
+    const store = new OpenCodeStorageSessionStore(createMemoryStorage());
+    const clock = new ManualClock(20_000);
+    const manager = new CairnSessionManager({
+      store,
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+      clock,
+    });
+
+    const sid = "sess-gemini";
+    const session = await manager.getOrOpen(
+      sid,
+      "google/gemini-3.5-flash-lite",
+    );
+    await session.updatePlan(
+      "Keep Gemini systemInstruction immutable.",
+      "Gemini cache test",
+    );
+    await session.pin({
+      kind: "verbatim",
+      content: "GEMINI_PIN: integer cents only",
+    });
+    await manager.closeAndAdvanceTask(sid, {
+      outcome: "completed",
+      stubLine: "Task 1: pricing audited",
+    });
+
+    const geminiEvent = {
+      sessionID: sid,
+      agent: "build",
+      model: { providerID: "google", id: "gemini-3.5-flash-lite" },
+      system: [{ type: "text", text: "OpenCode immutable Zone 1" }],
+      messages: [userMsg("Start Task 2")],
+      options: {},
+      tools: {},
+    } as unknown as SessionContext;
+
+    const systemBefore = JSON.stringify(geminiEvent.system);
+    const res = await projectOpenCodeContext({
+      session,
+      event: geminiEvent,
+      cursor: await manager.loadCursor(sid),
+      options: {},
+      nowMs: clock.advance(1_000),
+    });
+
+    expect(res.applied).toBe(true);
+    // Zone 1 systemInstruction stays 100% byte-identical!
+    expect(JSON.stringify(geminiEvent.system)).toBe(systemBefore);
+    // Zones 2–3 are prepended cleanly into the leading user message (no consecutive user messages)
+    expect(geminiEvent.messages).toHaveLength(1);
+    expect(geminiEvent.messages[0]?.role).toBe("user");
+    const serialized = JSON.stringify(geminiEvent.messages[0]);
+    expect(serialized).toContain("<cairn_session_context>");
+    expect(serialized).toContain("Keep Gemini systemInstruction immutable.");
+    expect(serialized).toContain("GEMINI_PIN: integer cents only");
+    expect(serialized).toContain("Start Task 2");
+  });
 });
 
 function asArchiveRef(value: string): ArchiveRef {
