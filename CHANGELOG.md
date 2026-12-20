@@ -2,6 +2,12 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.2.2 (2026-12-20)
+
+### Documentation
+
+- Rewrote the `README.md` Quickstart and `docs/usage.md` workflows to cater cleanly to both **everyday human interactive coding** (zero upfront setup, 3-command `/cairn close` / `/cairn abandon` / `/cairn approve` habit, plain-English pin proposals and archive restoration) and **automated / multi-agent orchestrated workflows** (deterministic zero-LLM `/cairn` control plane over warm nested worker subsessions with per-session isolation and built-in epistemic authority).
+
 ## 0.2.1 (2026-12-20)
 
 ### Documentation
