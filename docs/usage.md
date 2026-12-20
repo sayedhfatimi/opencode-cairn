@@ -1,6 +1,6 @@
 # Using `@sayedhfatimi/opencode-cairn`
 
-This guide covers how to install, configure, and use `opencode-cairn` effectively in day-to-day coding sessions with OpenCode V2 (`opencode >= 2.6`) — including inside T3 Code when using its OpenCode provider.
+This guide covers how to install, configure, and use `opencode-cairn` effectively in OpenCode V2 (`opencode >= 2.6`) — including inside T3 Code when using its OpenCode provider — across both **everyday human coding sessions** and **automated / multi-agent orchestrated workflows**.
 
 ## How It Works (30-Second Mental Model)
 
@@ -10,120 +10,145 @@ Normal coding sessions are append-only: every file read, verbose test log, and f
 
 ```text
 [ Zone 1: OpenCode Base ]          <- system prompt, tools, project instructions (untouched)
-[ Zone 2: Living Plan ]            <- versioned sprint objective (/cairn plan)
+[ Zone 2: Living Plan ]            <- optional sprint objective (/cairn plan)
 [ Zone 3: Consolidated Survivors ] <- promoted Pins + Lessons + one-line Task Stubs (ArchiveRefs)
 ----------- PRIMARY CACHE BREAKPOINT -----------
 [ Zone 4: Active Task ]            <- only the current task's messages, in-place mid-task Pins,
                                       restored archive spans, and masked tool outputs
 ```
 
-**Zero-harm default:** If you open an OpenCode session and never run `/cairn`, the plugin passes `system` and `messages` through untouched. You opt in per session whenever a task is going to run long.
+**Zero-harm default:** If you open an OpenCode session and never run `/cairn`, the plugin passes `system` and `messages` through untouched. You only engage it when a session spans multiple tasks, hits a dead end, or runs long.
 
 ---
 
-## The Recommended Daily Workflow
+## Workflow 1: Interactive Coding (Human Developers)
 
-### 1. Set a Living Plan when starting a multi-task session
+You do **not** need to plan a session upfront, memorize 15 subcommands, or hand-type TypeScript signatures into `/cairn pin`. In day-to-day human use, **3 commands cover ~90% of the value**: `/cairn close`, `/cairn abandon`, and `/cairn approve` (or `/cairn pin`).
+
+### 1. Just start coding normally
+
+Open OpenCode and chat as you always do. Don't worry about `/cairn plan` unless you're kicking off a multi-step refactor and genuinely want a high-level checklist pinned in Zone 2 — it's completely optional.
+
+### 2. Let the agent draft detailed Pins for you
+
+If you work through a tricky module and settle on a contract or edge case that later work needs to respect, you don't have to transcribe it yourself. Just ask in plain English:
 
 ```text
-/cairn plan Refactor checkout service: (1) fix JWT validator, (2) fix pricing & coupons, (3) fix idempotent ledger, (4) wire checkout router and pass all tests.
+> Propose a pin with the exported function signature and error codes we just settled on.
 ```
 
-This creates **Zone 2** so the model never loses sight of the overarching sprint even after earlier tasks are pruned.
-
-### 2. Work normally, and Pin settled decisions mid-task
-
-Read files, edit code, and run tests as usual. Whenever you settle on a technical invariant, edge case, or exported interface that future tasks will need, pin it:
+The agent calls `cairn_propose_pin` with the exact symbols and constraints. Because `cairn` never lets the model silently promote its own notes into authoritative state, you review the proposal and approve it in one command:
 
 ```text
-/cairn pin validator.ts exports validateToken(token: AuthToken, nowMs: number): ValidationResult (missing_sub, bad_audience for aud!=="checkout-api", token_expired for expMs<=nowMs).
+/cairn inspect
+/cairn approve <proposalId>
 ```
 
-Mid-task Pins stay **in-place inside Zone 4**, which means pinning **never invalidates your prompt cache** during the current task.
+For quick human decisions ("we're keeping SQLite for local dev", "don't touch the v1 webhook payload"), typing `/cairn pin <short note>` directly is even faster. Either way, mid-task Pins live **in-place inside Zone 4**, so pinning never busts your prompt cache mid-task.
 
-### 3. Close the task boundary when a unit of work finishes
+### 3. Close the task when you switch gears
+
+This is the single highest-leverage habit in `opencode-cairn`. Whenever you finish a bugfix, feature slice, or investigation and are about to ask for the next thing, run:
 
 ```text
-/cairn close Task 1: validateToken fixed and validator.test.ts passing
+/cairn close Fixed JWT validation and got validator tests passing
 ```
 
 Closing a task does **zero LLM summarization**:
 
-- Promotes your active mid-task Pins cleanly into **Zone 3** (where they persist for the rest of the session).
+- Promotes your active mid-task Pins into **Zone 3** so they carry forward for the rest of the session.
 - Appends a one-line **Task Stub** carrying a restorable `ArchiveRef` (`cairn://<session>/<task>`).
-- Resets **Zone 4** on the very next turn so Task 1's file reads, diffs, and test logs stop costing tokens on Tasks 2–10.
+- Resets **Zone 4** on the very next turn so all the file reads, diffs, and test logs from that task stop costing tokens.
 - Leaves your OpenCode chat history, diffs, and scrollback completely untouched.
 
-### 4. Abandon dead ends cleanly
+### 4. Abandon dead ends immediately
 
-If you spend 10 turns chasing a broken hypothesis or reading huge stack traces before pivoting, run:
+Spent 10 turns chasing a broken hypothesis or staring at giant stack traces before pivoting? Clear the noise before trying the next approach:
 
 ```text
 /cairn abandon Dead-end WebSocket pooling approach; switching to HTTP keep-alive
 ```
 
-Zone 4 resets immediately so the model stops anchoring on failed attempts, while the abandoned trail remains archived if you ever need it.
+Zone 4 resets immediately so the model stops anchoring on failed attempts, while the abandoned trail stays safely archived.
 
-### 5. Restore archived details on demand
+### 5. Ask for old details in plain English
 
-If a later task needs an exact line, error message, or tool output from a closed task, restore it verbatim without re-reading disk or mutating Zones 1–3:
+You rarely need to copy-paste a `cairn://` URI yourself. If a later task needs an exact line, error constant, or stack trace from a closed task, just ask:
 
 ```text
-/cairn restore cairn://<sessionId>/<taskId>
+> Check the archive from the JWT task for the exact error constant name.
 ```
 
-You can also simply ask the model _"restore Task 1's archive and check the error constant"_ — the model has access to the `cairn_restore` tool and can look up `ArchiveRef`s directly from Zone 3.
+The agent sees the archived Task Stubs in Zone 3 and calls `cairn_restore` to pull the exact verbatim turns into Zone 4 without mutating Zones 1–3. (You can also run `/cairn restore <cairn://...>` yourself anytime.)
 
-### 6. Review model proposals (Epistemic Authority)
+### 6. Let automatic safeguards handle the rest
 
-The model can suggest durable knowledge via `cairn_propose_pin`, `cairn_propose_lesson`, and `cairn_propose_plan_update`, **but it can never silently promote its own suggestions into authoritative Zones 2–3**. Every proposal stays `derived` until you explicitly approve or reject it:
+- **Long single tasks (`autoMask: true` by default):** If a single task accumulates huge tool outputs past `budget.compactionThreshold`, `cairn` automatically runs deterministic Stage-1 batch masking on older tool outputs (keeping recent turns verbatim and preserving tool-call pairing) with restorable `ArchiveRef` placeholders. Run `/cairn mask` to trigger it manually.
+- **Cold-cache resumes:** After sitting idle past `defaultCacheTTLMs` (default 5 minutes), the first turn back pays full uncached write rates. By default, `cairn` adds a non-blocking advisory notice. To require explicit confirmation before paying a cold write, run `/cairn cold-cache confirm` (then either trim with `/cairn close <summary>` or proceed with `/cairn ack`).
+- **Quick status check:** Run `/cairn` (or `/cairn inspect`) anytime to view your Living Plan, Pins, Lessons, archived Task Stubs, pending proposals, and pruned message count. Control notices run with `resume: false` (zero LLM call) and are stripped automatically before the next request.
+
+---
+
+## Workflow 2: Automated & Orchestrated Workflows (Multi-Agent / Nested Subsessions)
+
+While humans usually drive `cairn` casually with `/cairn close` and plain-English prompts, `opencode-cairn` is equally powerful as a **precision context control plane for orchestrating agents, multi-agent harnesses, and automated workflows** managing worker sessions or nested subsessions.
+
+### Why `cairn` works so well under an orchestrator
+
+1. **Deterministic, zero-LLM control commands:** Every `/cairn` subcommand executes locally with `resume: false` (zero model tokens, zero latency) and is stripped from subsequent prompts. An orchestrator can script context transitions at exact subtask boundaries without extra LLM round-trips or summarization drift.
+2. **Per-session isolation:** `opencode-cairn` keys its event stream, cursor, Zones 2–3, and archive strictly by OpenCode `sessionID`. Parallel workers or nested subsessions never interfere with each other's context state.
+3. **Built-in epistemic authority between orchestrator and worker:** In `strict` mode (default), a worker subagent can propose Pins, Lessons, and Plan updates via `cairn_propose_*`, **but cannot silently promote its own output into Zones 2–3**. The orchestrator inspects the worker's diff/test results, verifies proposals via `/cairn inspect`, and explicitly promotes (`/cairn approve <id>`) or rejects (`/cairn reject <id>`) them — or injects verified interface contracts directly via `/cairn pin`.
+4. **Warm KV cache across subtasks (without cold-spawning fresh sessions):** A common orchestrator dilemma is choosing between (a) reusing one worker session across subtasks until context bloats and degrades, or (b) spawning a brand-new cold session per subtask and paying full cold-cache writes + losing cross-task continuity. With `opencode-cairn`, an orchestrator reuses one warm worker `sessionID` across subtasks, calling `/cairn close <stub>` between them: Zone 1 stays cache-warm, Zone 3 carries only approved contracts, Zone 4 resets to empty, and the worker retains lossless `cairn_restore` access to earlier subtasks.
+
+### Orchestrator loop pattern
+
+An orchestrator driving a worker session (e.g. via `opencode run --session <id>` or OpenCode's session API) follows a crisp loop:
 
 ```text
+# 1. Seed the worker session's Zone 2 Living Plan from the orchestrator's task graph
+/cairn plan Implement checkout service: (1) validator, (2) pricing, (3) ledger, (4) router
+
+# 2. Dispatch Subtask 1 to the worker session
+#    Worker reads files, edits code, runs tests, and optionally calls cairn_propose_pin
+
+# 3. Orchestrator verifies outputs (tests/diffs) and curates Zone 3 before advancing
 /cairn inspect
-/cairn approve <proposalId>
-/cairn reject <proposalId>
+/cairn approve <proposalId>     # or /cairn reject <proposalId>
+/cairn pin validator.ts exports validateToken(token: AuthToken, nowMs: number): ValidationResult (missing_sub, bad_audience, token_expired)
+
+# 4. Deterministically prune Zone 4 at the subtask boundary (zero LLM summarization)
+/cairn close Task 1: validateToken fixed and validator.test.ts passing
+
+# 5. Dispatch Subtask 2 on the SAME warm sessionID
+#    Worker starts with an empty Zone 4, warm Zone 1, Living Plan in Zone 2,
+#    approved Task 1 contract in Zone 3, and lossless cairn_restore access to Task 1
 ```
 
-If you want pending proposals to be visible to the model as clearly marked `[PROVISIONAL — UNAPPROVED]` notes before you approve them, switch approval mode:
+If a worker attempt fails verification (tests fail, wrong design, tool loop), the orchestrator can run `/cairn abandon <reason>` and retry the subtask cleanly on the same warm session without carrying the failed attempt's stack traces into the retry.
+
+> **Reference implementation:** [`scripts/live-coding-sprint.ts`](../scripts/live-coding-sprint.ts) demonstrates this exact automated pattern end-to-end against a real local `opencode` server over an 8-task `read → edit → bun test` sprint across Anthropic, OpenAI, and Google Gemini.
+
+### Optional: Provisional mode for looser collaboration
+
+If you (or your orchestrator) want pending model proposals to be immediately visible to the worker as clearly marked `[PROVISIONAL — UNAPPROVED]` notes in Zone 4 before formal approval, switch modes:
 
 ```text
 /cairn mode provisional
 ```
 
-### 7. Inspect session state at any time
-
-```text
-/cairn inspect
-```
-
-Displays your current event count, active task, pruned message count, Living Plan revision, consolidated (Zone 3) vs. in-place (Zone 4) Pins, Lessons, Task Stubs with `ArchiveRef`s, pending proposals, and prefix fingerprint. Control notices from `/cairn` appear in your transcript with `resume: false` (zero LLM call) and are stripped automatically before the next model request so they never waste tokens.
-
-### 8. Handle huge single tasks & cold-cache resumes
-
-- **Massive tool outputs mid-task:** When `autoMask: true` (default), `cairn` automatically runs deterministic Stage-1 batch observation masking once Zone 4 exceeds `budget.compactionThreshold`, replacing oversized older tool outputs with restorable `ArchiveRef` placeholders while keeping recent turns intact and preserving 1-to-1 tool pairing. You can also trigger it manually anytime:
-
-  ```text
-  /cairn mask
-  ```
-- **Overnight / post-meeting cold-cache resumes:** After your session sits idle past `defaultCacheTTLMs` (default 5 minutes), the first turn back pays full uncached write rates. By default, `cairn` appends a non-blocking advisory. To turn on explicit confirmation guardrails:
-
-  ```text
-  /cairn cold-cache confirm
-  ```
-
-  When triggered, either trim context first with `/cairn close <stub>` or acknowledge the write with `/cairn ack`.
+Switch back to `"strict"` anytime with `/cairn mode strict`.
 
 ---
 
 ## Best Practices (From Our Live Benchmarks)
 
-1. **Pin exported signatures and contracts, not just prose.**
-   - _Better:_ `/cairn pin pricing.ts exports quoteCharge(req: ChargeRequest): { ok, subtotalCents?, error? } — missing_idempotency_key, invalid_amount, 10% bulk discount at quantity >= 10.`
-   - _Weaker:_ `/cairn pin pricing has bulk discounts.`
-   - Pinning exact types/signatures lets downstream integration tasks import and wire modules cleanly without wasting turns re-reading closed files.
+1. **Pin exact contracts when downstream tasks will import them — without typing them by hand.**
+   - _Human tip:_ Ask the agent to _"propose a pin with the exported signature and error codes"_ and run `/cairn approve <id>`.
+   - _Orchestrator tip:_ Inject verified contracts via `/cairn pin` (e.g. `pricing.ts exports quoteCharge(req: ChargeRequest): { ok, subtotalCents?, error? }`) right before `/cairn close`.
+   - Exact types/signatures let later tasks wire modules cleanly without wasting turns re-reading closed files.
 2. **Close at real task boundaries, not every 2 turns.**
    - Each `/cairn close` updates Zone 3 once. Closing after meaningful units of work (a bugfix, a module + tests, an investigation) maximizes cache warmth and token savings — in our 8-task live coding sprint, closing per module cut input tokens by **51%–62%** and real USD cost by **31%–43%** on Anthropic and OpenAI.
-3. **Abandon failed debugging loops early.**
+3. **Abandon failed debugging loops (and failed worker retries) early.**
    - Dead-end investigations are the #1 source of both token bloat and context rot. Running `/cairn abandon <why>` keeps the next attempt sharp and cheap.
 4. **Keep Zone 3 lean.**
    - Remove obsolete decisions with `/cairn unpin <pinId>` and use `/cairn lesson <rule>` sparingly for true cross-task engineering rules (Lessons are strictly token-capped so Zone 3 never silently bloats).
@@ -219,6 +244,6 @@ Displays your current event count, active task, pruned message count, Living Pla
 - **Does `/cairn close` delete my OpenCode conversation history?**
   No. OpenCode's UI transcript, file diffs, and SQLite database stay 100% intact. `cairn` only prunes the outbound prompt array sent to the model.
 - **I installed the plugin, why doesn't anything look different yet?**
-  By design (zero-harm baseline). Start a session with `/cairn plan ...` or `/cairn pin ...` to activate Zones 2–3, or wait until a long task crosses `compactionThreshold` for automatic Stage-1 masking.
+  By design (zero-harm baseline). Just work normally and run `/cairn close <summary>` when you finish a task (or `/cairn pin ...` / `/cairn plan ...` if you want to pin context early); for long single tasks, automatic Stage-1 masking also kicks in once Zone 4 crosses `compactionThreshold`.
 - **How do I completely clear `cairn` from a session?**
   Run `/cairn reset`. That clears `cairn`'s stored event stream and cursor for that session ID without affecting OpenCode's messages.

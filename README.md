@@ -34,18 +34,48 @@ Or add it to your `opencode.jsonc`:
 
 For local development against a checkout, point `"package"` at the local directory path (e.g. `"/absolute/path/to/opencode-cairn"`).
 
-## Quickstart Workflow
+## Quickstart
+
+`opencode-cairn` fits two distinct workflows cleanly — casual interactive coding where you barely touch slash commands, and structured orchestrated pipelines where a parent agent manages worker subsessions with surgical precision.
+
+### 1. Everyday Interactive Coding (For Humans)
+
+You don't need to write upfront sprint plans or memorize commands. Just chat and code normally — `cairn` stays invisible until you tell it a task is done:
 
 ```text
-/cairn plan Implement checkout service: (1) validator, (2) pricing, (3) ledger, (4) router
-# ... work on Task 1 normally (read files, edit, run tests) ...
-/cairn pin validator.ts exports validateToken(token, nowMs) enforcing aud="checkout-api" & expMs>nowMs
-/cairn close Task 1: validateToken fixed and tests green
-# ... Task 2 starts with an empty Zone 4, promoted Pins in Zone 3, and intact OpenCode UI history ...
-/cairn inspect
+# 1. Start working normally (explore, edit, run tests). No /cairn setup required.
+
+# 2. When you finish a piece of work and are about to move on to the next thing, close it:
+/cairn close Fixed JWT validation and got validator tests passing
+
+# 3. Want the agent to remember an exact contract before you close? Let it do the typing:
+> Propose a pin with the validateToken signature and error codes we settled on.
+/cairn approve prop_...
+# (Or jot a quick plain-English note yourself: /cairn pin JWT aud must stay "checkout-api")
+
+# 4. Keep chatting on the next task. Zone 4 is now clean, pinned decisions stay in Zone 3,
+#    and your OpenCode chat scrollback stays untouched. Need an earlier detail back? Just ask:
+> Check the archive from the JWT task for that exact error constant name.
 ```
 
-Read the full **[User Guide & Configuration Reference (docs/usage.md)](docs/usage.md)** for the complete `/cairn` command reference, model tools (`cairn_propose_*`, `cairn_restore`), `opencode.jsonc` options, provider notes, and best practices.
+If you hit a debugging dead end, run `/cairn abandon <why>` to drop the noisy trail without polluting the next attempt. Run `/cairn` anytime to see what's pinned and how many messages are pruned.
+
+### 2. Automated & Orchestrated Workflows (Multi-Agent / Nested Subsessions)
+
+Because `/cairn` commands are deterministic, zero-LLM-cost (`resume: false`), and isolated per OpenCode `sessionID`, an **orchestrating agent, harness, or CI runner** managing worker sessions or nested subsessions (e.g. via `opencode run --session <id>`) can manage a worker's context window with precision:
+
+```text
+/cairn plan Checkout service refactor: (1) validator, (2) pricing, (3) ledger, (4) router
+# ... worker subsession runs Task 1 (reads, edits, runs tests, calls cairn_propose_pin) ...
+/cairn inspect
+/cairn approve prop_...     # or inject exact contracts directly with /cairn pin ...
+/cairn close Task 1: validator fixed and tests passing
+# ... Task 2 runs on the same warm session with an empty Zone 4 and approved contracts in Zone 3 ...
+```
+
+In `strict` mode (the default), worker subagents can propose Pins, Lessons, and Plan updates via `cairn_propose_*`, while the orchestrator remains the sole authority that approves or prunes between subtasks — keeping Zone 1 KV-cache warm across tasks without spawning cold sessions or paying LLM summarization costs.
+
+Read the full **[User Guide & Configuration Reference (docs/usage.md)](docs/usage.md)** for both workflows in depth, the complete `/cairn` command & model-tool reference, `opencode.jsonc` options, and provider notes.
 
 ## How It Works
 
