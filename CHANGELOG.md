@@ -2,6 +2,13 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.2.1 (2026-12-20)
+
+### Documentation
+
+- Added comprehensive end-user guide in [docs/usage.md](docs/usage.md) covering the 4-zone mental model, daily `/cairn` workflow, benchmark-backed best practices, full command & model-tool reference, `opencode.jsonc` configuration reference, provider/T3 Code notes, and FAQ.
+- Added copy-pasteable Quickstart workflow and direct `docs/usage.md` link in `README.md`.
+
 ## 0.2.0 (2026-12-20)
 
 ### Features
