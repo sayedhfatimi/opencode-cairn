@@ -1,0 +1,62 @@
+import type {
+  ApprovalMode,
+  BudgetConfig,
+  ColdCacheMode,
+} from "@sayedhfatimi/cairn/core";
+
+export interface StorageLike {
+  readonly get: (key: string) => Promise<unknown>;
+  // biome-ignore lint/suspicious/noExplicitAny: OpenCode StorageDomain expects Schema.Json, compatible with JSON-serializable payloads.
+  readonly set: (key: string, value: any) => Promise<void>;
+  readonly remove: (key: string) => Promise<void>;
+}
+
+export interface CairnPluginOptions {
+  /** Default approval mode for new sessions ("strict" | "provisional"). Defaults to "strict". */
+  readonly approvalMode?: ApprovalMode;
+  /** Default cold-cache guardrail mode ("advisory" | "confirm"). Defaults to "advisory". */
+  readonly coldCacheMode?: ColdCacheMode;
+  /** Default context window size when model catalog metadata is unavailable. Defaults to 200_000. */
+  readonly defaultContextWindow?: number;
+  /** Default provider prompt-cache TTL in ms. Defaults to 5 minutes (300_000). */
+  readonly defaultCacheTTLMs?: number;
+  /** Optional partial BudgetConfig overrides applied to new sessions. */
+  readonly budget?: Partial<BudgetConfig>;
+  /** Whether to run Stage-1 deterministic batch masking automatically under pressure. Defaults to true. */
+  readonly autoMask?: boolean;
+  /** Whether to pass OpenAI promptCacheKey / cache affinity options when unset. Defaults to true. */
+  readonly setCacheAffinity?: boolean;
+  /** Optional model ref string (e.g. { providerID: "anthropic", id: "claude-haiku-4-5" }) for Stage-2 compaction & consolidation. */
+  readonly summarizerModel?: {
+    readonly providerID: string;
+    readonly id: string;
+  };
+}
+
+export interface OpenCodeSessionCursor {
+  /** Index in OpenCode's non-control message list where the current active task begins. */
+  readonly activeTaskStartIndex: number;
+  /** Total non-control OpenCode messages already ingested into cairn's canonical event log. */
+  readonly syncedMessageCount: number;
+  /** Last observed OpenCode message count (used by /cairn close to advance activeTaskStartIndex). */
+  readonly lastObservedMessageCount: number;
+  /**
+   * Set true when /cairn close or /cairn abandon runs between LLM turns so the next
+   * context hook advances activeTaskStartIndex past the closing task's final assistant reply.
+   */
+  readonly pendingBoundaryAdvance?: boolean;
+  /** Set true by /cairn ack so the next prepareRequest passes acknowledgeColdCache: true. */
+  readonly acknowledgeNextColdCache?: boolean;
+  /** Last observed model ID (`provider/model`). */
+  readonly lastModelId?: string;
+}
+
+export const INITIAL_CURSOR: OpenCodeSessionCursor = {
+  activeTaskStartIndex: 0,
+  syncedMessageCount: 0,
+  lastObservedMessageCount: 0,
+};
+
+export interface CairnControlMetadata {
+  readonly cairnControl?: boolean;
+}
