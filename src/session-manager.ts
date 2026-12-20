@@ -360,17 +360,47 @@ export class CairnSessionManager {
     return { snapshot: session.inspect(), cursor };
   }
 
+  getDefaultCacheTTLMs(): number {
+    return typeof this.pluginOptions.defaultCacheTTLMs === "number" &&
+      Number.isFinite(this.pluginOptions.defaultCacheTTLMs) &&
+      this.pluginOptions.defaultCacheTTLMs >= 0
+      ? this.pluginOptions.defaultCacheTTLMs
+      : 5 * 60 * 1_000;
+  }
+
   dispose(): void {
     this.sessions.clear();
   }
 }
 
+export interface FormatInspectionOptions {
+  readonly nowMs?: number;
+  readonly cacheTTLMs?: number;
+}
+
 export function formatInspection(
   snapshot: SessionSnapshot | null,
   cursor: OpenCodeSessionCursor,
+  opts?: FormatInspectionOptions,
 ): string {
   if (snapshot === null) {
     return "cairn session: inactive (no Living Plan, Pins, Lessons, or Tasks recorded yet; run /cairn plan <text> or /cairn pin <text> to start).";
+  }
+
+  const nowMs = opts?.nowMs ?? Date.now();
+  const cacheTTLMs = opts?.cacheTTLMs ?? 5 * 60 * 1_000;
+  let cacheStatus = "idle n/a (no requests sent yet)";
+  if (snapshot.lastRequestAt !== null) {
+    const idleSec = Math.max(
+      0,
+      Math.round((nowMs - snapshot.lastRequestAt) / 1_000),
+    );
+    const ttlSec = Math.round(cacheTTLMs / 1_000);
+    const stateLabel =
+      nowMs - snapshot.lastRequestAt > cacheTTLMs
+        ? "COLD (closing/pruning is cache-free now)"
+        : "WARM";
+    cacheStatus = `idle ${idleSec}s / ${ttlSec}s TTL (${stateLabel})`;
   }
 
   const planPreview =
@@ -385,6 +415,7 @@ export function formatInspection(
   const lines: string[] = [
     `cairn session: ${snapshot.sessionId ?? "unopened"} (events=${snapshot.eventCount}, mode=${snapshot.approvalMode}, coldCache=${snapshot.coldCacheMode})`,
     `Active task: ${snapshot.activeTask?.taskId ?? "none"} (${snapshot.activeTask?.turnIds.length ?? 0} archived turns, Zone 4 pruned prefix=${cursor.activeTaskStartIndex} OpenCode msgs)`,
+    `Window & Cache: ~${snapshot.activeTaskEstimatedTokens} working tok (compaction threshold ${snapshot.budget.compactionThreshold}) | ${cacheStatus}`,
     `Living Plan: ${planPreview}`,
     `Pins: ${snapshot.consolidatedPins.length} consolidated (Zone 3), ${snapshot.inPlacePins.length} in-place (Zone 4)`,
     `Lessons: ${snapshot.activeLessons.length} | Task Stubs: ${snapshot.activeStubs.length} | Pending Proposals: ${snapshot.pendingProposals.length}`,

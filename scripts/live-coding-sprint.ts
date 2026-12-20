@@ -29,7 +29,7 @@ function resolveModels(): string[] {
   if (process.env.ANTHROPIC_API_KEY) {
     models.push(
       process.env.OPENCODE_CAIRN_ANTHROPIC_MODEL ??
-        "anthropic/claude-sonnet-4-6",
+        "anthropic/claude-sonnet-5-5",
     );
   }
   if (process.env.OPENAI_API_KEY) {

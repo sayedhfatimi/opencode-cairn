@@ -81,7 +81,7 @@ function makeEvent(
   return {
     sessionID,
     agent: "build",
-    model: { providerID: "anthropic", id: "claude-sonnet-4-6" },
+    model: { providerID: "anthropic", id: "claude-sonnet-5-5" },
     system: [{ type: "text", text: systemText }],
     messages: messages.slice(),
     options: {},
@@ -102,7 +102,7 @@ describe("projectOpenCodeContext", () => {
 
     const session = await manager.getOrOpen(
       "sess-zero",
-      "anthropic/claude-sonnet-4-6",
+      "anthropic/claude-sonnet-5-5",
     );
     const event = makeEvent("sess-zero", [
       userMsg("Hello"),
@@ -140,7 +140,7 @@ describe("projectOpenCodeContext", () => {
     });
 
     const sid = "sess-full";
-    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-4-6");
+    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-5-5");
     await session.updatePlan(
       "Ship OpenCode cairn integration cleanly.",
       "Initial plan",
@@ -353,7 +353,7 @@ describe("projectOpenCodeContext", () => {
     });
 
     const sid = "sess-restore-dedup";
-    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-4-6");
+    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-5-5");
     await session.updatePlan("Verify restore deduplication.", "Dedup test");
 
     const task1History: SessionRequestMessage[] = [

@@ -1,8 +1,8 @@
 # Live OpenCode Benchmarks (`@sayedhfatimi/opencode-cairn`)
 
 **Measured date:** 2026-12-19 – 2026-12-20
-**Host runtime:** `opencode v2.6.4` (`@opencode/plugin` v2) + `@sayedhfatimi/cairn@0.3.0`
-**Benchmark scripts:** [scripts/live-ab.ts](../scripts/live-ab.ts) · [scripts/live-coding-sprint.ts](../scripts/live-coding-sprint.ts)
+**Host runtime:** `opencode v2.6.4` (`@opencode/plugin` v2) + `@sayedhfatimi/cairn@0.6.0`
+**Benchmark scripts:** [scripts/live-ab.ts](../scripts/live-ab.ts) · [scripts/live-coding-sprint.ts](../scripts/live-coding-sprint.ts) · [scripts/live-quality.ts](../scripts/live-quality.ts)
 
 All results below were measured end-to-end against real provider APIs through an isolated local `opencode v2.6.4` server (`stock` OpenCode vs. OpenCode with `opencode-cairn` loaded as a local plugin). Every run uses a fresh per-run nonce (`RUN_NONCE`) and an isolated `HOME` directory so both modes start 100% cold with zero prompt-cache carryover and zero host `~/.claude` / `~/.opencode` instruction leakage.
 
@@ -16,9 +16,27 @@ OPENCODE_CAIRN_LIVE_TEST=1 bun run live:ab -- --tasks=6
 
 # Benchmark B: 8-task hermetic read -> edit -> bun test coding sprint + cairn_propose_pin
 OPENCODE_CAIRN_LIVE_TEST=1 bun run live:sprint
+
+# Tier-2 Deterministic Output-Quality Suite: 10-task adversarial Policy Engine
+OPENCODE_CAIRN_LIVE_TEST=1 bun run live:quality
 ```
 
-Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,google/gemini-3.5-flash-lite` and `--out=report.json`.
+Optional overrides: `--models=anthropic/claude-sonnet-5-5,openai/gpt-5.4-mini,google/gemini-3.5-flash-lite` and `--out=report.json`.
+
+---
+
+## Tier-2 Deterministic Output-Quality Suite (`scripts/live-quality.ts`)
+
+A 10-task adversarial Policy Engine & Feature-Flag benchmark graded by a **100-point, zero-LLM-judge hidden deterministic test suite** (44 checks across 6 dimensions, 440 seeded property-fuzz trials): superseding ADR contradictions (`v1 → v2 → v3`), 224 KB of noisy production logs, legacy refactor compatibility, and deleted-log archive archaeology via `cairn_restore`.
+
+### Pre-Fix vs. Post-Fix Results (`anthropic/claude-sonnet-5-5`, 25:1 Cache-Write Pricing)
+
+| Release Stage                                         | Quality Score | Stock Input | `cairn` Input |    Input Δ | Stock `cacheWrite` | `cairn` `cacheWrite` | Stock Cost | `cairn` Cost |     Cost Δ | Duration                    |
+| ----------------------------------------------------- | ------------: | ----------: | ------------: | ---------: | -----------------: | -------------------: | ---------: | -----------: | ---------: | --------------------------- |
+| Pre-fix (`cairn@0.5.0` / `opencode-cairn@0.3.0`)      |     100 / 100 |   3,475,330 |     1,945,676 |     −44.0% |            149,844 |              647,336 |   $1.14884 |     $2.23810 |     +94.8% | 334.8s → 406.0s             |
+| **Post-fix (`cairn@0.6.0` / `opencode-cairn@0.4.0`)** | **100 / 100** |   3,603,880 | **1,099,391** | **−69.5%** |            142,122 |          **210,853** |   $1.15489 | **$1.00921** | **−12.6%** | 324.2s → **309.8s (−4.4%)** |
+
+Shipping economics-aware Stage-1 masking (`inferCacheWriteToReadRatio` + `Stage1CacheEconomics`), pure read-only filtered `cairn_restore` (`session.readArchive()` with `query` / `maxChars`), and codemode-safe restore detection cut `cairn` `cacheWrite` by **67.4%** (`647.3k → 210.9k`), delivering a **107.4-pp USD turnaround** with **100.00 / 100** output quality (**44/44 checks**).
 
 ---
 
@@ -28,22 +46,23 @@ Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,go
 
 ### Cross-Provider Summary (6 Warm Tasks, Cold Start)
 
-| Model                          | Stock Input Tokens | `cairn` Input Tokens | Input Savings | Stock Cost (USD) | `cairn` Cost (USD) | Cost Savings | Recall | `cairn_restore` |
-| ------------------------------ | -----------------: | -------------------: | ------------: | ---------------: | -----------------: | -----------: | -----: | --------------: |
-| `anthropic/claude-sonnet-4-6`  |            596,368 |              180,292 |     **69.8%** |         $0.50890 |           $0.38334 |    **24.7%** |    6/6 |        **PASS** |
-| `openai/gpt-5.4-mini`          |            497,595 |              242,335 |     **51.3%** |         $0.20761 |           $0.11032 |    **46.9%** |    6/6 |        **PASS** |
-| `google/gemini-3.5-flash-lite` |            606,926 |              168,990 |     **72.2%** |         $0.05084 |           $0.04151 |    **18.4%** |    6/6 |        **PASS** |
+| Model                                        | Stock Input Tokens | `cairn` Input Tokens | Input Savings | Stock Cost (USD) | `cairn` Cost (USD) | Cost Savings | Recall | `cairn_restore` |
+| -------------------------------------------- | -----------------: | -------------------: | ------------: | ---------------: | -----------------: | -----------: | -----: | --------------: |
+| `anthropic/claude-sonnet-5-5`                |            757,614 |              228,544 |     **69.8%** |         $0.36925 |           $0.31196 |    **15.5%** |    6/6 |        **PASS** |
+| `anthropic/claude-sonnet-4-6` _(deprecated)_ |            596,368 |              180,292 |     **69.8%** |         $0.50890 |           $0.38334 |    **24.7%** |    6/6 |        **PASS** |
+| `openai/gpt-5.4-mini`                        |            497,595 |              242,335 |     **51.3%** |         $0.20761 |           $0.11032 |    **46.9%** |    6/6 |        **PASS** |
+| `google/gemini-3.5-flash-lite`               |            606,926 |              168,990 |     **72.2%** |         $0.05084 |           $0.04151 |    **18.4%** |    6/6 |        **PASS** |
 
-### Per-Task Scaling Curve (`anthropic/claude-sonnet-4-6`)
+### Per-Task Scaling Curve (`anthropic/claude-sonnet-5-5`)
 
 | Task                           | Stock Step Δ | Stock Cumul. Input | Stock Cost | `cairn` Step Δ | `cairn` Cumul. Input | `cairn` Cost |
 | ------------------------------ | -----------: | -----------------: | ---------: | -------------: | -------------------: | -----------: |
-| Task 1 (`auth.ts`)             |      +28,619 |             28,619 |   $0.08345 |        +29,139 |               29,139 |     $0.07051 |
-| Task 2 (`retry.ts`)            |      +56,694 |             85,313 |   $0.15067 |        +29,604 |               58,743 |     $0.13109 |
-| Task 3 (`billing.ts`)          |      +84,909 |            170,222 |   $0.22633 |        +29,849 |               88,592 |     $0.19215 |
-| Task 4 (`webhooks.ts`)         |     +113,268 |            283,490 |   $0.31105 |        +30,234 |              118,826 |     $0.25430 |
-| Task 5 (`ratelimit.ts`)        |     +142,065 |            425,555 |   $0.40543 |        +30,771 |              149,597 |     $0.31806 |
-| Task 6 (`audit.ts` + recall 6) |     +170,813 |            596,368 |   $0.50890 |        +30,695 |              180,292 |     $0.38334 |
+| Task 1 (`auth.ts`)             |      +36,097 |             36,097 |   $0.06945 |        +36,857 |               36,857 |     $0.05719 |
+| Task 2 (`retry.ts`)            |      +71,690 |            107,787 |   $0.12094 |        +37,418 |               74,275 |     $0.10579 |
+| Task 3 (`billing.ts`)          |     +107,431 |            215,218 |   $0.17598 |        +37,713 |              111,988 |     $0.15479 |
+| Task 4 (`webhooks.ts`)         |     +143,747 |            358,965 |   $0.23619 |        +38,583 |              150,571 |     $0.20574 |
+| Task 5 (`ratelimit.ts`)        |     +180,950 |            539,915 |   $0.30080 |        +39,188 |              189,759 |     $0.25779 |
+| Task 6 (`audit.ts` + recall 6) |     +217,699 |            757,614 |   $0.36925 |        +38,785 |              228,544 |     $0.31196 |
 
 ### Per-Task Scaling Curve (`google/gemini-3.5-flash-lite`)
 
@@ -64,24 +83,25 @@ Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,go
 
 ### Cross-Provider Summary (8 Multi-Step Coding Tasks, Hermetic `HOME`)
 
-| Model                          | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost |     Cost Savings | Stock `bun test` | `cairn` `bun test` | `cairn_propose_pin` |
-| ------------------------------ | ----------: | ------------: | ------------: | ---------: | -----------: | ---------------: | ---------------: | -----------------: | ------------------: |
-| `anthropic/claude-sonnet-4-6`  |   1,053,260 |       394,638 |     **62.5%** |   $0.59401 |     $0.40878 |        **31.2%** |         **PASS** |           **PASS** |            **PASS** |
-| `openai/gpt-5.4-mini`          |     832,149 |       345,554 |     **58.5%** |   $0.24948 |     $0.14320 |        **42.6%** |         **PASS** |           **PASS** |            **PASS** |
-| `google/gemini-3.5-flash-lite` |     978,662 |       478,471 |     **51.1%** |   $0.06159 |     $0.06492 | −5.4% _(+0.33¢)_ |         **PASS** |           **PASS** |            **PASS** |
+| Model                                        | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost |     Cost Savings | Stock `bun test` | `cairn` `bun test` | `cairn_propose_pin` |
+| -------------------------------------------- | ----------: | ------------: | ------------: | ---------: | -----------: | ---------------: | ---------------: | -----------------: | ------------------: |
+| `anthropic/claude-sonnet-5-5`                |     847,634 |       456,672 |     **46.1%** |   $0.28800 |     $0.26589 |         **7.7%** |         **PASS** |           **PASS** |            **PASS** |
+| `anthropic/claude-sonnet-4-6` _(deprecated)_ |   1,053,260 |       394,638 |     **62.5%** |   $0.59401 |     $0.40878 |        **31.2%** |         **PASS** |           **PASS** |            **PASS** |
+| `openai/gpt-5.4-mini`                        |     832,149 |       345,554 |     **58.5%** |   $0.24948 |     $0.14320 |        **42.6%** |         **PASS** |           **PASS** |            **PASS** |
+| `google/gemini-3.5-flash-lite`               |     978,662 |       478,471 |     **51.1%** |   $0.06159 |     $0.06492 | −5.4% _(+0.33¢)_ |         **PASS** |           **PASS** |            **PASS** |
 
-### Per-Task Progression (`anthropic/claude-sonnet-4-6`)
+### Per-Task Progression (`anthropic/claude-sonnet-5-5`)
 
 | Task                              | Stock Step Δ | Stock Cumul. Input | Stock Cost | `cairn` Step Δ | `cairn` Cumul. Input | `cairn` Cost |
 | --------------------------------- | -----------: | -----------------: | ---------: | -------------: | -------------------: | -----------: |
-| Task 1 (`validator.ts`)           |      +42,705 |             42,705 |   $0.06313 |        +43,630 |               43,630 |     $0.04962 |
-| Task 2 (`pricing.ts`)             |      +69,974 |            112,679 |   $0.13035 |        +51,959 |               95,589 |     $0.11452 |
-| Task 3 (`coupon.ts`)              |     +105,311 |            217,990 |   $0.18933 |        +45,380 |              140,969 |     $0.15766 |
-| Task 4 (`tax.ts`)                 |     +125,314 |            343,304 |   $0.25310 |        +45,567 |              186,536 |     $0.20089 |
-| Task 5 (`ratelimit.ts`)           |     +145,969 |            489,273 |   $0.32473 |        +46,853 |              233,389 |     $0.24407 |
-| Task 6 (`webhook.ts`)             |     +166,265 |            655,538 |   $0.40090 |        +47,098 |              280,487 |     $0.28940 |
-| Task 7 (`ledger.ts` + proposal)   |     +186,733 |            842,271 |   $0.48317 |        +61,732 |              342,219 |     $0.34101 |
-| Task 8 (`router.ts` + full suite) |     +210,989 |          1,053,260 |   $0.59401 |        +52,419 |              394,638 |     $0.40878 |
+| Task 1 (`validator.ts`)           |      +38,858 |             38,858 |   $0.03458 |        +55,113 |               55,113 |     $0.03634 |
+| Task 2 (`pricing.ts`)             |      +59,048 |             97,906 |   $0.06662 |        +43,211 |               98,324 |     $0.06757 |
+| Task 3 (`coupon.ts`)              |      +78,456 |            176,362 |   $0.09755 |        +57,012 |              155,336 |     $0.09720 |
+| Task 4 (`tax.ts`)                 |      +96,544 |            272,906 |   $0.13037 |        +41,720 |              197,056 |     $0.12614 |
+| Task 5 (`ratelimit.ts`)           |     +115,540 |            388,446 |   $0.16749 |        +59,329 |              256,385 |     $0.15650 |
+| Task 6 (`webhook.ts`)             |     +134,531 |            522,977 |   $0.20454 |        +59,427 |              315,812 |     $0.18761 |
+| Task 7 (`ledger.ts` + proposal)   |     +153,363 |            676,340 |   $0.24284 |        +79,138 |              394,950 |     $0.22494 |
+| Task 8 (`router.ts` + full suite) |     +171,294 |            847,634 |   $0.28800 |        +61,722 |              456,672 |     $0.26589 |
 
 ### Per-Task Progression (`openai/gpt-5.4-mini`)
 
@@ -111,7 +131,7 @@ Optional overrides: `--models=anthropic/claude-sonnet-4-6,openai/gpt-5.4-mini,go
 
 ## Engineering Takeaways
 
-1. **Flat $O(N)$ scaling on real coding loops:** Across the 8-task sprint, Anthropic dropped from **1.05M → 395k input tokens (−62.5%, −31.2% USD cost)** and OpenAI dropped from **832k → 346k input tokens (−58.5%, −42.6% USD cost)**, with Task 8's prompt footprint **73.5%–75.2% smaller** than stock OpenCode and 100% `bun test` pass rates.
+1. **Flat $O(N)$ scaling on real coding loops:** Across the 8-task sprint, Anthropic `claude-sonnet-5-5` dropped from **848k → 457k input tokens (−46.1%, −7.7% USD cost)** (with Task 8 prompt volume **−64.0%**, `+61.7k` vs. `+171.3k`) and OpenAI `gpt-5.4-mini` dropped from **832k → 346k input tokens (−58.5%, −42.6% USD cost)**, all with 100% `bun test` pass rates. On Anthropic `claude-sonnet-5-5`'s **25:1 cache-write-to-read ratio** (`$2.50/M` write vs. `$0.10/M` read), `cairn@0.6.0`'s economics-aware Stage-1 masking and filtered `cairn_restore` deliver net USD and latency wins across all heavier suites: **−15.5% USD** on Bench A, **−10.9% USD / −19.8% duration** on the Tier-1 6-task finance engine, and **−69.5% input / −12.6% USD / −4.4% duration** at **100/100** quality on the Tier-2 10-task Policy Engine suite.
 2. **Zero accuracy penalty & working epistemic governance:** Every provider passed all 8 `bun:test` suites, completed the live `cairn_propose_pin` → `/cairn approve` handoff, and passed `cairn_restore` lossless archive recovery in Benchmark A.
 3. **Provider-aware Zone 2–3 placement (`zone23Placement: "auto"`):** Keeping `event.system` (`systemInstruction`) 100% immutable on `google`/`google-vertex` models and placing Zones 2–3 in the leading user message cut Gemini's Benchmark B `cairn` cost by **10.6%** ($0.07262 → $0.06492), improved input savings to **51.1%**, and cut Task 8 prompt size by **70.6%** (+57.7k vs. +196.2k). The remaining 0.33¢ warm-cache delta on a 6-cent Flash-Lite sprint reflects Gemini Flash-Lite's ultra-low cached-read rate ($0.025/M) plus `cairn` running the extra `cairn_propose_pin` turn on Task 7 that stock skips; on larger reads (Benchmark A) or after any cold-cache break, Gemini saves both tokens (**72.2%**) and cost (**18.4%**).
 4. **Pin exported interfaces:** Including exact exported function signatures in Pins prevented unnecessary re-reads of closed modules on Task 8 (`router.ts`).

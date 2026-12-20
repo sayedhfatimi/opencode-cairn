@@ -13,6 +13,7 @@ export {
   snapToAtomicBoundary,
 } from "./projector.js";
 export {
+  inferCacheWriteToReadRatio,
   OpenCodeProviderAdapter,
   type OpenCodeProviderAdapterOptions,
   OpenCodeSummarizer,

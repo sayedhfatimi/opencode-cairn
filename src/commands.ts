@@ -39,7 +39,7 @@ export async function executeCairnCommand(
   if (trimmed.length === 0) {
     return manager.runExclusive(sessionID, async () => {
       const { snapshot, cursor } = await manager.inspect(sessionID);
-      return `${formatInspection(snapshot, cursor)}\n\nRun "/cairn help" for all subcommands.`;
+      return `${formatInspection(snapshot, cursor, { cacheTTLMs: manager.getDefaultCacheTTLMs() })}\n\nRun "/cairn help" for all subcommands.`;
     });
   }
 
@@ -54,7 +54,9 @@ export async function executeCairnCommand(
   if (sub === "inspect" || sub === "status") {
     return manager.runExclusive(sessionID, async () => {
       const { snapshot, cursor } = await manager.inspect(sessionID);
-      return formatInspection(snapshot, cursor);
+      return formatInspection(snapshot, cursor, {
+        cacheTTLMs: manager.getDefaultCacheTTLMs(),
+      });
     });
   }
 

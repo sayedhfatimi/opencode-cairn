@@ -15,6 +15,7 @@ import {
   type ToolResultBlock,
   type ToolUseBlock,
 } from "@sayedhfatimi/cairn/core";
+import { inferCacheWriteToReadRatio } from "./provider-bridge.js";
 import { sanitizeCairnIdSegment } from "./session-manager.js";
 import type { CairnPluginOptions, OpenCodeSessionCursor } from "./types.js";
 
@@ -480,7 +481,7 @@ function buildZone4Envelope(
   projection: RequestProjection | null,
   state: CanonicalSessionState,
   advisories: readonly string[],
-  suppressedRestoreRefs: ReadonlySet<string>,
+  suppressedRestoreIds: ReadonlySet<string>,
 ): string | null {
   const lines: string[] = [];
   const emittedRestoreRefs = new Set<string>();
@@ -493,7 +494,7 @@ function buildZone4Envelope(
         );
       } else if (entry.kind === "restored_span") {
         if (
-          suppressedRestoreRefs.has(entry.archiveRef) ||
+          suppressedRestoreIds.has(entry.restoreId) ||
           emittedRestoreRefs.has(entry.archiveRef)
         ) {
           continue;
@@ -525,7 +526,7 @@ function buildZone4Envelope(
       if (
         span !== undefined &&
         span.taskId === state.activeTaskId &&
-        !suppressedRestoreRefs.has(span.archiveRef) &&
+        !suppressedRestoreIds.has(span.restoreId) &&
         !emittedRestoreRefs.has(span.archiveRef)
       ) {
         emittedRestoreRefs.add(span.archiveRef);
@@ -625,14 +626,6 @@ function resolveZone23Placement(
     return "leading-message";
   }
   return "system";
-}
-
-function isRestoreToolName(name: string): boolean {
-  return (
-    name === "cairn_restore" ||
-    name.endsWith("_cairn_restore") ||
-    name.endsWith(".cairn_restore")
-  );
 }
 
 export interface ProjectContextResult {
@@ -792,9 +785,18 @@ export async function projectOpenCodeContext(params: {
 
   const initialAdvisories = prepared.advisories;
   if (shouldRunStage1) {
+    const isHardOverflow =
+      prepared.status === "blocked" &&
+      prepared.reason.kind === "BudgetConflict" &&
+      prepared.reason.cause === "working_material_overflow";
     const masked = await session.compactWorkingMaterial({
       runStage1: true,
       runStage2: false,
+      cacheEconomics: {
+        cacheWriteToReadRatio: inferCacheWriteToReadRatio(modelId),
+        expectedRemainingTurns: 4,
+        forceForOverflow: isHardOverflow,
+      },
     });
     if (masked.stage1MaskedCount > 0) {
       prepared = await session.prepareRequest(header, pendingInput, {
@@ -883,82 +885,44 @@ export async function projectOpenCodeContext(params: {
         })()
       : collectActiveTaskMaskMap(session.state);
 
-  // Track cairn_restore tool-results that were intentionally Stage-1 masked so masking a huge
-  // restored archive doesn't immediately re-inject it into `<cairn_working_context>` unless a
-  // newer SpanRestored event exists after the mask batch.
-  const latestMaskSeqByRef = new Map<string, number>();
-  const activeTaskId = session.state.activeTaskId;
+  // Legacy dedup: suppress ONLY specific `restoreId`s that were already emitted (or masked)
+  // by pre-readArchive versions of `cairn_restore` (directly or via OpenCode V2 `execute`).
+  // Read-only `cairn_restore` results never append SpanRestored events and MUST NEVER
+  // suppress a subsequent human `/cairn restore <sameRef>` in the same task.
+  const isRestoreCarrierTool = (name: string): boolean =>
+    name === "execute" || /(?:^|[._:/-])cairn_restore$/i.test(name);
+
+  const extractLegacyRestoreIds = (rawText: string): string[] => {
+    const ids: string[] = [];
+    const re = /Restored cairn:\/\/[^\s"'\\,})\]]+ \(restoreId=([^\s)]+)\)/g;
+    let m: RegExpExecArray | null = re.exec(rawText);
+    while (m !== null) {
+      if (m[1] !== undefined) ids.push(m[1]);
+      m = re.exec(rawText);
+    }
+    return ids;
+  };
+
+  const suppressedRestoreIds = new Set<string>();
   for (const msg of slicedMessages) {
     if (msg.role !== "tool") continue;
     for (const part of msg.content) {
       if (
         part.type !== "tool-result" ||
-        !isRestoreToolName(part.name) ||
+        !isRestoreCarrierTool(part.name) ||
         isErrorToolResult(part.result) ||
         isRunningToolPart(part)
       ) {
         continue;
       }
-      const sanitizedId = sanitizeCairnIdSegment(part.id, "tool");
-      if (!maskedMap.has(sanitizedId) && !maskedMap.has(part.id)) continue;
       const rawText = serializeToolResultValue(part.result);
-      const match = rawText.match(/^Restored (cairn:\/\/[^\s]+)/);
-      if (match?.[1] && activeTaskId !== null) {
-        const ref = match[1];
-        for (const batch of session.state.maskBatches) {
-          if (batch.taskId !== activeTaskId) continue;
-          if (
-            batch.targets.some(
-              (t) => t.toolCallId === sanitizedId || t.toolCallId === part.id,
-            )
-          ) {
-            latestMaskSeqByRef.set(
-              ref,
-              Math.max(latestMaskSeqByRef.get(ref) ?? 0, batch.createdSeq),
-            );
-          }
-        }
+      for (const restoreId of extractLegacyRestoreIds(rawText)) {
+        suppressedRestoreIds.add(restoreId);
       }
     }
   }
 
   let projectedMessages = applyMaskedToolOutputs(slicedMessages, maskedMap);
-
-  // Detect archiveRefs already returned verbatim by an unmasked cairn_restore tool-result
-  // (or intentionally masked without a newer manual restore) so we never duplicate large
-  // archives into `<cairn_working_context>`.
-  const suppressedRestoreRefs = new Set<string>();
-  for (const msg of projectedMessages) {
-    if (msg.role !== "tool") continue;
-    for (const part of msg.content) {
-      if (
-        part.type !== "tool-result" ||
-        !isRestoreToolName(part.name) ||
-        isErrorToolResult(part.result) ||
-        isRunningToolPart(part)
-      ) {
-        continue;
-      }
-      const text = serializeToolResultValue(part.result);
-      const match = text.match(/^Restored (cairn:\/\/[^\s]+)/);
-      if (match?.[1]) {
-        suppressedRestoreRefs.add(match[1]);
-      }
-    }
-  }
-  for (const [ref, maskSeq] of latestMaskSeqByRef) {
-    const hasNewerRestore =
-      activeTaskId !== null &&
-      session.state.restoredSpans.some(
-        (s) =>
-          s.taskId === activeTaskId &&
-          s.archiveRef === ref &&
-          s.createdSeq > maskSeq,
-      );
-    if (!hasNewerRestore) {
-      suppressedRestoreRefs.add(ref);
-    }
-  }
 
   // For providers with atomic systemInstruction caching (e.g. Gemini), prepend Zones 2–3
   // into the leading user message so Zone 1 (event.system) stays 100% immutable across closeTask.
@@ -995,7 +959,7 @@ export async function projectOpenCodeContext(params: {
     projection,
     session.state,
     advisories,
-    suppressedRestoreRefs,
+    suppressedRestoreIds,
   );
   if (envelope !== null) {
     const lastIdx = projectedMessages.length - 1;

@@ -91,13 +91,21 @@ Read the full **[User Guide & Configuration Reference (docs/usage.md)](docs/usag
 
 ## Live Verified Benchmarks (`opencode v2.6.4`)
 
-Measured end-to-end on 2026-12-19 across **Anthropic (`claude-sonnet-4-6`), OpenAI (`gpt-5.4-mini`), and Google Gemini (`gemini-3.5-flash-lite`)** running inside an isolated local `opencode v2.6.4` server (100% cold start per run with fresh workspace nonces). See [docs/benchmarks.md](docs/benchmarks.md) for full per-task curves, reproduction commands, and honest crossover analysis.
+Measured end-to-end on 2026-12-19 – 2026-12-20 across **Anthropic (`claude-sonnet-5-5`), OpenAI (`gpt-5.4-mini`), and Google Gemini (`gemini-3.5-flash-lite`)** running inside an isolated local `opencode v2.6.4` server (100% cold start per run with fresh workspace nonces). See [docs/benchmarks.md](docs/benchmarks.md) for full per-task curves, Sonnet 5.5 vs. deprecated 4.6 cache-economics analysis, deterministic output-quality verification, and reproduction commands.
+
+### Deterministic Output-Quality Verification — 10-Task Adversarial Policy Engine (`bun run live:quality`)
+
+Zero-LLM-judge, 100-point hidden deterministic grader (44 checks, 440 seeded property-fuzz trials) covering superseding ADR contradictions (`v1 → v2 → v3`), 224 KB of noisy production logs, legacy refactor compatibility, and deleted-log archive archaeology via `cairn_restore`:
+
+| Model                         | Quality Score (Stock / `cairn`) | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost | Cost Savings | Duration (Stock → `cairn`) |
+| ----------------------------- | ------------------------------: | ----------: | ------------: | ------------: | ---------: | -----------: | -----------: | -------------------------: |
+| `anthropic/claude-sonnet-5-5` |       100.0 / **100.0** (44/44) |   3,603,880 |     1,099,391 |     **69.5%** |   $1.15489 |     $1.00921 |    **12.6%** |        324.2s → **309.8s** |
 
 ### Benchmark A — 6-Task Multi-File Scaling & `cairn_restore` (`bun run live:ab`)
 
 | Model                          | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost | Cost Savings | Recall | `cairn_restore` |
 | ------------------------------ | ----------: | ------------: | ------------: | ---------: | -----------: | -----------: | -----: | --------------: |
-| `anthropic/claude-sonnet-4-6`  |     596,368 |       180,292 |     **69.8%** |   $0.50890 |     $0.38334 |    **24.7%** |    6/6 |        **PASS** |
+| `anthropic/claude-sonnet-5-5`  |     757,614 |       228,544 |     **69.8%** |   $0.36925 |     $0.31196 |    **15.5%** |    6/6 |        **PASS** |
 | `openai/gpt-5.4-mini`          |     497,595 |       242,335 |     **51.3%** |   $0.20761 |     $0.11032 |    **46.9%** |    6/6 |        **PASS** |
 | `google/gemini-3.5-flash-lite` |     606,926 |       168,990 |     **72.2%** |   $0.05084 |     $0.04151 |    **18.4%** |    6/6 |        **PASS** |
 
@@ -105,7 +113,7 @@ Measured end-to-end on 2026-12-19 across **Anthropic (`claude-sonnet-4-6`), Open
 
 | Model                          | Stock Input | `cairn` Input | Input Savings | Stock Cost | `cairn` Cost |     Cost Savings | `bun test` (Stock / `cairn`) | `cairn_propose_pin` |
 | ------------------------------ | ----------: | ------------: | ------------: | ---------: | -----------: | ---------------: | ---------------------------: | ------------------: |
-| `anthropic/claude-sonnet-4-6`  |   1,053,260 |       394,638 |     **62.5%** |   $0.59401 |     $0.40878 |        **31.2%** |              PASS / **PASS** |            **PASS** |
+| `anthropic/claude-sonnet-5-5`  |     847,634 |       456,672 |     **46.1%** |   $0.28800 |     $0.26589 |         **7.7%** |              PASS / **PASS** |            **PASS** |
 | `openai/gpt-5.4-mini`          |     832,149 |       345,554 |     **58.5%** |   $0.24948 |     $0.14320 |        **42.6%** |              PASS / **PASS** |            **PASS** |
 | `google/gemini-3.5-flash-lite` |     978,662 |       478,471 |     **51.1%** |   $0.06159 |     $0.06492 | −5.4% _(+0.33¢)_ |              PASS / **PASS** |            **PASS** |
 
@@ -114,8 +122,9 @@ Measured end-to-end on 2026-12-19 across **Anthropic (`claude-sonnet-4-6`), Open
 ```bash
 bun install
 bun run check                                  # Biome + strict tsc + bun test
-OPENCODE_CAIRN_LIVE_TEST=1 bun run live:ab     # 6-task multi-provider scaling benchmark
-OPENCODE_CAIRN_LIVE_TEST=1 bun run live:sprint # 8-task real read/edit/test sprint benchmark
+OPENCODE_CAIRN_LIVE_TEST=1 bun run live:ab      # 6-task multi-provider scaling benchmark
+OPENCODE_CAIRN_LIVE_TEST=1 bun run live:sprint  # 8-task real read/edit/test sprint benchmark
+OPENCODE_CAIRN_LIVE_TEST=1 bun run live:quality # 10-task deterministic output-quality suite
 ```
 
 ## License

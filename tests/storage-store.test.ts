@@ -58,13 +58,13 @@ describe("OpenCodeStorageSessionStore", () => {
       syncedMessageCount: 4,
       lastObservedMessageCount: 6,
       pendingBoundaryAdvance: true,
-      lastModelId: "anthropic/claude-sonnet-4-6",
+      lastModelId: "anthropic/claude-sonnet-5-5",
     });
 
     const cursor = await store.loadCursor("oc-sess-1");
     expect(cursor.activeTaskStartIndex).toBe(4);
     expect(cursor.pendingBoundaryAdvance).toBe(true);
-    expect(cursor.lastModelId).toBe("anthropic/claude-sonnet-4-6");
+    expect(cursor.lastModelId).toBe("anthropic/claude-sonnet-5-5");
 
     await store.clearSession(sid);
     expect(await store.exists(sid)).toBe(false);
