@@ -2,6 +2,13 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.2.0 (2026-12-20)
+
+### Features
+
+- **Provider-aware Zone 2–3 placement (`zone23Placement?: "auto" | "system" | "leading-message"`):** In default `"auto"` mode, `opencode-cairn` keeps `event.system` (`systemInstruction`) 100% immutable on `google` / `google-vertex` models and prepends Zone 2 (Living Plan) and Zone 3 (Consolidated Survivors) cleanly into the leading `user` message (`event.messages[0]`), preserving Gemini implicit prompt-cache hits on OpenCode's Zone 1 across `/cairn close` boundaries.
+- **Measured Gemini improvement (`docs/benchmarks.md`, `README.md`):** On the live 8-task real coding sprint (`google/gemini-3.5-flash-lite`), immutable `systemInstruction` cut `cairn` billed cost by 10.6% ($0.07262 → $0.06492), improved input token savings to **51.1%**, and reduced Task 8 prompt size by **70.6%** (+57.7k vs. +196.2k stock).
+
 ## 0.1.1 (2026-12-20)
 
 ### Fixed & Benchmarks
