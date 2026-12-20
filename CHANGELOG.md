@@ -2,6 +2,16 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.6.0 (2026-12-20)
+
+### Features
+
+- **Upgraded to `@sayedhfatimi/cairn@^0.8.0` with KV-cache-safe in-loop Zone 4 pressure nudge (`src/types.ts`, `src/storage-store.ts`, `src/session-manager.ts`, `src/plugin.ts`, `src/projector.ts`):**
+  - Anchors `Zone4PressureAdvisory` (`<cairn_advisory>`) **at most once per task** in place on the brand-new trusted `user` turn boundary (falling back to text/content `tool` messages only after 6+ post-user messages in long single-prompt loops, skipping non-nudgeable JSON-only tool results). Earlier cached turns are never mutated, and subsequent turns in the same task stay 100% byte-identical for provider KV caches.
+  - Automatically wakes idle `"reversible"` / `"autonomous"` sessions once live Zone 4 working tokens reach `zone4NudgeThreshold` (default 75% of `compactionThreshold` = `36,000` tokens; `0` disables) on a nudgeable tail, while keeping default `"human"` sessions and sub-threshold idle sessions 100% zero-storage and untouched.
+  - Whitelisted `budget.zone4NudgeThreshold` in `sanitizeBudgetPatch`, persisted `(nudgedTaskId, nudgedMsgIndex, nudgedMessage)` and `turnSeqFloor` cleanly in `OpenCodeStorageSessionStore`, cleared anchors on `cairn_close_task`, OpenCode compaction, history shrink, or mid-task mode downgrade (`"human"` / `"reversible"`), prevented nudge-awakened children from shadowing ancestor Zones 2–3 from grandchild subagents, and surfaced the active nudge threshold in `/cairn inspect`.
+- **Tests:** Extended `tests/autonomous-and-inheritance.test.ts` covering human zero-harm, idle wake-up, user-boundary preference & 6+ single-turn fallback, KV-cache byte-identity, close/compaction/downgrade resets, JSON-only tail skip, and grandchild inheritance (**22/22 tests, 251 assertions passing**).
+
 ## 0.5.0 (2026-12-20)
 
 ### Features

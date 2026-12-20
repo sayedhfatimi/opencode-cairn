@@ -14,6 +14,7 @@ import {
   type RequestProjection,
   type ResolvedArchiveContent,
   type RestoreOptions,
+  resolveZone4NudgeThreshold,
   type SessionId,
   type SessionSnapshot,
   type SummarizationPort,
@@ -71,6 +72,11 @@ const INTEGER_BUDGET_KEYS = new Set<keyof BudgetConfig>([
   "compactionKeepRecentTurns",
 ]);
 
+const ALLOWED_BUDGET_KEYS: readonly (keyof BudgetConfig)[] = [
+  ...(Object.keys(DEFAULT_BUDGET_CONFIG) as (keyof BudgetConfig)[]),
+  "zone4NudgeThreshold",
+];
+
 function sanitizeBudgetPatch(
   raw: Partial<BudgetConfig> | undefined,
 ): Partial<BudgetConfig> {
@@ -78,9 +84,7 @@ function sanitizeBudgetPatch(
     return {};
   }
   const clean: Record<string, number> = {};
-  for (const key of Object.keys(
-    DEFAULT_BUDGET_CONFIG,
-  ) as (keyof BudgetConfig)[]) {
+  for (const key of ALLOWED_BUDGET_KEYS) {
     const val = raw[key];
     if (typeof val !== "number" || !Number.isFinite(val) || val < 0) {
       continue;
@@ -190,6 +194,11 @@ export class CairnSessionManager {
       ...DEFAULT_BUDGET_CONFIG,
       ...sanitizeBudgetPatch(this.pluginOptions.budget),
     };
+  }
+
+  /** Returns the effective default BudgetConfig without opening or mutating storage. */
+  getEffectiveBudget(): BudgetConfig {
+    return this.buildBudget();
   }
 
   async hasActiveState(sessionID: string): Promise<boolean> {
@@ -305,7 +314,14 @@ export class CairnSessionManager {
         const parentSession = await this.getOrOpenUnlocked(ancestorId);
         return parentSession.inspect();
       });
-      if (parentSnapshot !== null) {
+      if (
+        parentSnapshot !== null &&
+        (parentSnapshot.livingPlan !== null ||
+          parentSnapshot.consolidatedPins.length > 0 ||
+          parentSnapshot.inPlacePins.length > 0 ||
+          parentSnapshot.activeLessons.length > 0 ||
+          parentSnapshot.activeStubs.length > 0)
+      ) {
         return { parentSessionId: ancestorId, snapshot: parentSnapshot };
       }
     }
@@ -559,8 +575,14 @@ export class CairnSessionManager {
         : knownCount
       : knownCount;
 
+    const {
+      nudgedTaskId: _nt,
+      nudgedMsgIndex: _ni,
+      nudgedMessage: _nm,
+      ...cursorBase
+    } = cursor;
     await this.saveCursor(sessionID, {
-      ...cursor,
+      ...cursorBase,
       nextTurnSeq,
       activeTaskStartIndex: nextStart,
       syncedMessageCount: isAutonomous
@@ -601,8 +623,14 @@ export class CairnSessionManager {
       cursor.nextTurnSeq ?? 0,
       session?.state.turns.size ?? 0,
     );
+    const {
+      nudgedTaskId: _nt,
+      nudgedMsgIndex: _ni,
+      nudgedMessage: _nm,
+      ...cursorBase
+    } = cursor;
     await this.saveCursor(sessionID, {
-      ...cursor,
+      ...cursorBase,
       activeTaskStartIndex: 0,
       syncedMessageCount: 0,
       lastObservedMessageCount: 0,
@@ -717,10 +745,15 @@ export function formatInspection(
             : snapshot.livingPlan.content.replace(/\s+/g, " ")
         }`;
 
+  const nudgeThreshold = resolveZone4NudgeThreshold(snapshot.budget);
+  const nudgeSummary =
+    snapshot.controllerMode !== "human"
+      ? `, nudge ${nudgeThreshold > 0 ? nudgeThreshold : "off"}`
+      : "";
   const lines: string[] = [
     `cairn session: ${snapshot.sessionId ?? "unopened"} (events=${snapshot.eventCount}, mode=${snapshot.approvalMode}, controller=${snapshot.controllerMode}, coldCache=${snapshot.coldCacheMode})`,
     `Active task: ${snapshot.activeTask?.taskId ?? "none"} (${snapshot.activeTask?.turnIds.length ?? 0} archived turns, Zone 4 pruned prefix=${cursor.activeTaskStartIndex} OpenCode msgs)`,
-    `Window & Cache: ~${snapshot.activeTaskEstimatedTokens} working tok (compaction threshold ${snapshot.budget.compactionThreshold}) | ${cacheStatus}`,
+    `Window & Cache: ~${snapshot.activeTaskEstimatedTokens} working tok (compaction threshold ${snapshot.budget.compactionThreshold}${nudgeSummary}) | ${cacheStatus}`,
     `Living Plan: ${planPreview}`,
     `Pins: ${snapshot.consolidatedPins.length} consolidated (Zone 3), ${snapshot.inPlacePins.length} in-place (Zone 4)`,
     `Lessons: ${snapshot.activeLessons.length} | Task Stubs: ${snapshot.activeStubs.length} | Pending Proposals: ${snapshot.pendingProposals.length}`,

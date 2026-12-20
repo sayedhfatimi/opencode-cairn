@@ -147,6 +147,14 @@ export class OpenCodeStorageSessionStore implements SessionStore {
       return { ...INITIAL_CURSOR };
     }
     const record = raw as Partial<OpenCodeSessionCursor>;
+    const hasValidNudgeAnchor =
+      typeof record.nudgedTaskId === "string" &&
+      record.nudgedTaskId.trim().length > 0 &&
+      typeof record.nudgedMsgIndex === "number" &&
+      Number.isInteger(record.nudgedMsgIndex) &&
+      record.nudgedMsgIndex >= 0 &&
+      typeof record.nudgedMessage === "string" &&
+      record.nudgedMessage.trim().length > 0;
     return {
       activeTaskStartIndex:
         typeof record.activeTaskStartIndex === "number" &&
@@ -172,6 +180,11 @@ export class OpenCodeStorageSessionStore implements SessionStore {
         record.nextTurnSeq >= 0
           ? record.nextTurnSeq
           : 0,
+      ...(typeof record.turnSeqFloor === "number" &&
+      Number.isInteger(record.turnSeqFloor) &&
+      record.turnSeqFloor >= 0
+        ? { turnSeqFloor: record.turnSeqFloor }
+        : {}),
       ...(record.pendingBoundaryAdvance === true
         ? { pendingBoundaryAdvance: true }
         : {}),
@@ -180,6 +193,13 @@ export class OpenCodeStorageSessionStore implements SessionStore {
         : {}),
       ...(typeof record.lastModelId === "string"
         ? { lastModelId: record.lastModelId }
+        : {}),
+      ...(hasValidNudgeAnchor
+        ? {
+            nudgedTaskId: record.nudgedTaskId as string,
+            nudgedMsgIndex: record.nudgedMsgIndex as number,
+            nudgedMessage: record.nudgedMessage as string,
+          }
         : {}),
     };
   }

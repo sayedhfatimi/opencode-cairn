@@ -1,11 +1,16 @@
 import { Plugin } from "@opencode/plugin";
 import type { Context } from "@opencode/plugin/promise/plugin";
-import type { Clock } from "@sayedhfatimi/cairn/core";
+import {
+  type Clock,
+  resolveZone4NudgeThreshold,
+} from "@sayedhfatimi/cairn/core";
 import { executeCairnCommand } from "./commands.js";
 import {
   CAIRN_CONTROL_METADATA_KEY,
   CAIRN_SYSTEM_METADATA_KEY,
+  estimateOpenCodeMessagesTokens,
   isCairnControlMessage,
+  isNudgeableOpenCodeTail,
   projectInheritedParentContext,
   projectOpenCodeContext,
   renderCairnSystemPartsFromSnapshot,
@@ -230,21 +235,33 @@ export function createCairnPlugin(
                 );
               }
 
-              // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated),
+              // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated,
+              // OR an opted-in reversible/autonomous session crosses its Zone 4 pressure nudge threshold),
               // while still inheriting read-only parent Zones 2–3 when spawned as a child subagent.
               if (!isActive) {
-                if (inherited !== null) {
-                  projectInheritedParentContext({
-                    parentSnapshot: inherited.snapshot,
-                    parentSessionId: inherited.parentSessionId,
-                    event,
-                    visibleMessages,
-                    options: pluginOptions,
-                  });
-                } else {
-                  event.messages = visibleMessages;
+                const nudgeThreshold =
+                  effectiveMode !== "human"
+                    ? resolveZone4NudgeThreshold(manager.getEffectiveBudget())
+                    : 0;
+                const shouldWakeForNudge =
+                  nudgeThreshold > 0 &&
+                  isNudgeableOpenCodeTail(visibleMessages, 0) &&
+                  estimateOpenCodeMessagesTokens(visibleMessages) >=
+                    nudgeThreshold;
+                if (!shouldWakeForNudge) {
+                  if (inherited !== null) {
+                    projectInheritedParentContext({
+                      parentSnapshot: inherited.snapshot,
+                      parentSessionId: inherited.parentSessionId,
+                      event,
+                      visibleMessages,
+                      options: pluginOptions,
+                    });
+                  } else {
+                    event.messages = visibleMessages;
+                  }
+                  return;
                 }
-                return;
               }
               const modelId = `${event.model.providerID}/${event.model.id}`;
               const session = await manager.getOrOpen(event.sessionID, modelId);

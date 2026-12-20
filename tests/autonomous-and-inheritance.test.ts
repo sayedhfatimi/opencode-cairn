@@ -940,4 +940,377 @@ describe("opencode-cairn v0.5.0 autonomous controller, inheritance & background-
       await dispose?.();
     }
   });
+
+  test("Zone 4 pressure nudge: zero in human mode, wakes idle autonomous session mid-tool-loop, preserves byte-identical KV-cache prefix, resets on close/compaction, and respects 0 opt-out", async () => {
+    const clock = new ManualClock(1_700_200_000_000);
+
+    // 1. Human mode: zero nudge and zero storage writes even above threshold
+    const humanHost = createFakeHost();
+    const humanPlugin = createCairnPlugin({
+      clock,
+      optionsOverride: {
+        controllerMode: "human",
+        autoMask: false,
+        budget: { compactionThreshold: 400, zone4NudgeThreshold: 250 },
+      },
+    });
+    const disposeHuman = await humanPlugin.setup(humanHost.ctx);
+    try {
+      const ev = humanHost.makeContextEvent("human-nudge", [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: `Heavy prompt:\n${"H".repeat(1_500)}` },
+          ],
+        },
+      ]);
+      await humanHost.runContext(ev);
+      expect(JSON.stringify(ev.messages)).not.toContain("<cairn_advisory>");
+      expect(humanHost.storage.size).toBe(0);
+    } finally {
+      await disposeHuman?.();
+    }
+
+    // 2. Idle autonomous session with zero prior /cairn commands:
+    //    - stays zero-storage below threshold
+    //    - wakes up and anchors nudge onto brand-new tool-result mid-tool-loop
+    //    - keeps prefix through anchored turn 100% byte-identical across subsequent turns (once per task!)
+    //    - resets after cairn_close_task and after compaction
+    const autoHost = createFakeHost();
+    const autoPlugin = createCairnPlugin({
+      clock,
+      optionsOverride: {
+        controllerMode: "autonomous",
+        autoMask: false,
+        budget: { compactionThreshold: 400, zone4NudgeThreshold: 250 },
+      },
+    });
+    const disposeAuto = await autoPlugin.setup(autoHost.ctx);
+    try {
+      // Turn 1: below threshold -> zero storage writes
+      const smallMsgs: SessionRequestMessage[] = [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Audit billing.ts" }],
+        },
+      ];
+      const evSmall = autoHost.makeContextEvent("auto-nudge", smallMsgs);
+      await autoHost.runContext(evSmall);
+      expect(autoHost.storage.size).toBe(0);
+      expect(JSON.stringify(evSmall.messages)).not.toContain(
+        "<cairn_advisory>",
+      );
+
+      // Turn 2: mid-tool-loop heavy tool-result crosses 250-token threshold
+      const crossedMsgs: SessionRequestMessage[] = [
+        ...smallMsgs,
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              id: "tc-oc-1",
+              name: "read",
+              input: { path: "billing.ts" },
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-oc-1",
+              name: "read",
+              result: {
+                type: "text",
+                value: `FILE_DATA:\n${"F".repeat(1_400)}`,
+              },
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+      ];
+      // Early tool message (only 2 msgs after U0): defers nudge to avoid prompt-injection
+      // filtering inside tool outputs (stays zero-storage on idle session!)
+      const evEarlyTool = autoHost.makeContextEvent(
+        "auto-nudge",
+        structuredClone(crossedMsgs),
+      );
+      await autoHost.runContext(evEarlyTool);
+      expect(autoHost.storage.size).toBe(0);
+      expect(JSON.stringify(evEarlyTool.messages)).not.toContain(
+        "<cairn_advisory>",
+      );
+
+      // Long single-prompt tool loop (6+ post-user messages): falls back to anchoring on
+      // the brand-new tool message without mutating earlier cached turns!
+      const longLoopMsgs: SessionRequestMessage[] = [
+        ...crossedMsgs,
+        {
+          role: "assistant",
+          content: [
+            { type: "tool-call", id: "tc-oc-2", name: "read", input: {} },
+          ],
+        } as unknown as SessionRequestMessage,
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-oc-2",
+              name: "read",
+              result: { type: "text", value: "STEP_2" },
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+        {
+          role: "assistant",
+          content: [
+            { type: "tool-call", id: "tc-oc-3", name: "read", input: {} },
+          ],
+        } as unknown as SessionRequestMessage,
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-oc-3",
+              name: "read",
+              result: { type: "text", value: "STEP_3" },
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+      ];
+      const evCrossed = autoHost.makeContextEvent(
+        "auto-nudge",
+        structuredClone(longLoopMsgs),
+      );
+      await autoHost.runContext(evCrossed);
+      expect(evCrossed.messages).toHaveLength(7);
+      // Prior messages [0..5] are untouched (zero cache bust!)
+      for (let i = 0; i < 6; i += 1) {
+        expect(JSON.stringify(evCrossed.messages[i])).not.toContain(
+          "<cairn_advisory>",
+        );
+      }
+      // Brand-new tool message (index 6) carries autonomous nudge
+      const toolTailStr = JSON.stringify(evCrossed.messages[6]);
+      expect(toolTailStr).toContain("<cairn_advisory>");
+      expect(toolTailStr).toContain("cairn_pin");
+      expect(toolTailStr).toContain("cairn_close_task");
+
+      // Next step in SAME task: another tool call without closing yet
+      const nextMsgs: SessionRequestMessage[] = [
+        ...longLoopMsgs,
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              id: "tc-oc-4",
+              name: "read",
+              input: { path: "pricing.ts" },
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-oc-4",
+              name: "read",
+              result: {
+                type: "text",
+                value: `MORE_DATA:\n${"M".repeat(800)}`,
+              },
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+      ];
+      const evNext = autoHost.makeContextEvent(
+        "auto-nudge",
+        structuredClone(nextMsgs),
+      );
+      await autoHost.runContext(evNext);
+      expect(evNext.messages).toHaveLength(9);
+      // Prefix [0..6] is 100% BYTE-IDENTICAL to previous turn -> 100% KV-cache HIT!
+      expect(JSON.stringify(evNext.messages.slice(0, 7))).toBe(
+        JSON.stringify(evCrossed.messages),
+      );
+      // Latest tool result does NOT get spammed with a second nudge!
+      expect(JSON.stringify(evNext.messages[8])).not.toContain(
+        "<cairn_advisory>",
+      );
+
+      // Model closes Task 1 -> Task 2 resets nudge state and can nudge again
+      await autoHost.runTool("auto-nudge", "cairn_close_task", {
+        stubLine: "Completed billing audit",
+      });
+      const task2Msgs: SessionRequestMessage[] = [
+        ...nextMsgs,
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: `Task 2 heavy prompt:\n${"T".repeat(1_400)}`,
+            },
+          ],
+        },
+      ];
+      const evTask2 = autoHost.makeContextEvent(
+        "auto-nudge",
+        structuredClone(task2Msgs),
+      );
+      await autoHost.runContext(evTask2);
+      expect(evTask2.messages).toHaveLength(1);
+      expect(JSON.stringify(evTask2.messages[0])).toContain("<cairn_advisory>");
+      expect(evTask2.system.map((p) => p.text).join("\n")).toContain(
+        "Completed billing audit",
+      );
+
+      // Compaction resets anchored nudge cursor cleanly
+      await autoHost.runCompaction("auto-nudge");
+      const postCompactEv = autoHost.makeContextEvent("auto-nudge", [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Short post-compaction message" }],
+        },
+      ]);
+      await autoHost.runContext(postCompactEv);
+      expect(JSON.stringify(postCompactEv.messages)).not.toContain(
+        "<cairn_advisory>",
+      );
+    } finally {
+      await disposeAuto?.();
+    }
+
+    // 3. Explicit zone4NudgeThreshold: 0 disables nudges completely in autonomous mode
+    const optOutHost = createFakeHost();
+    const optOutPlugin = createCairnPlugin({
+      clock,
+      optionsOverride: {
+        controllerMode: "autonomous",
+        autoMask: false,
+        budget: { compactionThreshold: 400, zone4NudgeThreshold: 0 },
+      },
+    });
+    const disposeOptOut = await optOutPlugin.setup(optOutHost.ctx);
+    try {
+      const ev = optOutHost.makeContextEvent("opt-out-nudge", [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: `Heavy prompt:\n${"Z".repeat(1_500)}` },
+          ],
+        },
+      ]);
+      await optOutHost.runContext(ev);
+      expect(JSON.stringify(ev.messages)).not.toContain("<cairn_advisory>");
+      expect(optOutHost.storage.size).toBe(0);
+    } finally {
+      await disposeOptOut?.();
+    }
+
+    // 4. Mid-task downgrade autonomous -> human clears anchored nudge, non-nudgeable JSON tool tail
+    //    stays zero-storage on idle sessions, and nudge-awakened child never shadows parent from grandchild
+    const parents = new Map<string, string | undefined>([
+      ["child-nudged", "parent-with-plan"],
+      ["grandchild", "child-nudged"],
+    ]);
+    const edgeHost = createFakeHost({ parents });
+    const edgePlugin = createCairnPlugin({
+      clock,
+      optionsOverride: {
+        controllerMode: "autonomous",
+        autoMask: false,
+        budget: { compactionThreshold: 400, zone4NudgeThreshold: 250 },
+      },
+    });
+    const disposeEdge = await edgePlugin.setup(edgeHost.ctx);
+    try {
+      // Non-nudgeable JSON-only tool tail on idle session does NOT wake storage
+      const jsonOnlyEv = edgeHost.makeContextEvent("idle-json-tail", [
+        { role: "user", content: [{ type: "text", text: "Run query" }] },
+        {
+          role: "assistant",
+          content: [{ type: "tool-call", id: "tc-j", name: "sql", input: {} }],
+        } as unknown as SessionRequestMessage,
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              id: "tc-j",
+              name: "sql",
+              result: { type: "json", value: { blob: "J".repeat(1_600) } },
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+      ]);
+      await edgeHost.runContext(jsonOnlyEv);
+      expect(edgeHost.storage.size).toBe(0);
+
+      // Parent has Living Plan; child wakes up solely for a Zone 4 nudge (no own Zones 2-3);
+      // grandchild MUST still inherit parent's Living Plan (no shadowing!)
+      await edgeHost.runCommand(
+        "parent-with-plan",
+        "plan Root invariant: preserve parent plan",
+      );
+      const childHeavy: SessionRequestMessage[] = [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: `Child heavy task:\n${"C".repeat(1_400)}` },
+          ],
+        },
+      ];
+      const evChild = edgeHost.makeContextEvent(
+        "child-nudged",
+        structuredClone(childHeavy),
+      );
+      await edgeHost.runContext(evChild);
+      expect(JSON.stringify(evChild.messages)).toContain("<cairn_advisory>");
+      expect(evChild.system.map((p) => p.text).join("\n")).toContain(
+        "Root invariant: preserve parent plan",
+      );
+
+      const evGrandchild = edgeHost.makeContextEvent("grandchild", [
+        { role: "user", content: [{ type: "text", text: "Grandchild turn" }] },
+      ]);
+      await edgeHost.runContext(evGrandchild);
+      expect(evGrandchild.system.map((p) => p.text).join("\n")).toContain(
+        "Root invariant: preserve parent plan",
+      );
+
+      // Downgrade child-nudged to human -> stale autonomous nudge immediately disappears & clears cursor
+      await edgeHost.runCommand("child-nudged", "controller human");
+      const evChildAfterHuman = edgeHost.makeContextEvent("child-nudged", [
+        ...structuredClone(childHeavy),
+        { role: "user", content: [{ type: "text", text: "Human follow-up" }] },
+      ]);
+      await edgeHost.runContext(evChildAfterHuman);
+      expect(JSON.stringify(evChildAfterHuman.messages)).not.toContain(
+        "<cairn_advisory>",
+      );
+
+      // Adding a human pin after downgrade does NOT resurrect the stale autonomous nudge
+      await edgeHost.runCommand("child-nudged", "pin Human pin in child");
+      const evChildAfterPin = edgeHost.makeContextEvent("child-nudged", [
+        ...structuredClone(childHeavy),
+        { role: "user", content: [{ type: "text", text: "Human follow-up" }] },
+        { role: "user", content: [{ type: "text", text: "After pin" }] },
+      ]);
+      await edgeHost.runContext(evChildAfterPin);
+      expect(JSON.stringify(evChildAfterPin.messages)).toContain(
+        "Human pin in child",
+      );
+      expect(JSON.stringify(evChildAfterPin.messages)).not.toContain(
+        "<cairn_advisory>",
+      );
+    } finally {
+      await disposeEdge?.();
+    }
+  });
 });

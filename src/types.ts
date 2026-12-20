@@ -75,6 +75,12 @@ export interface OpenCodeSessionCursor {
   readonly acknowledgeNextColdCache?: boolean;
   /** Last observed model ID (`provider/model`). */
   readonly lastModelId?: string;
+  /** Active taskId for which a once-per-task Zone 4 pressure nudge was anchored. */
+  readonly nudgedTaskId?: string;
+  /** Absolute non-control OpenCode message index where the deterministic Zone 4 pressure nudge is anchored. */
+  readonly nudgedMsgIndex?: number;
+  /** Exact deterministic Zone 4 pressure nudge text re-applied at `nudgedMsgIndex` for KV-cache stability. */
+  readonly nudgedMessage?: string;
 }
 
 export const INITIAL_CURSOR: OpenCodeSessionCursor = {

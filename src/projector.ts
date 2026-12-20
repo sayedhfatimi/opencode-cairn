@@ -11,6 +11,7 @@ import {
   type HarnessHeader,
   type MaskableTurnClassifier,
   type RequestProjection,
+  resolveZone4NudgeThreshold,
   type SessionSnapshot,
   type TextBlock,
   type ToolResultBlock,
@@ -668,6 +669,145 @@ function buildZone4Envelope(
   );
 }
 
+/** Cheap in-memory token estimator for idle-session threshold checks (zero storage writes). */
+export function estimateOpenCodeMessagesTokens(
+  messages: readonly SessionRequestMessage[],
+): number {
+  let chars = 0;
+  for (const msg of messages) {
+    if (msg.role === "system") continue;
+    for (const part of msg.content) {
+      if (part.type === "text" && typeof part.text === "string") {
+        chars += part.text.length;
+      } else if (part.type === "tool-call") {
+        chars += part.name.length;
+        try {
+          chars += JSON.stringify(part.input ?? {}).length;
+        } catch {
+          // ignore non-serializable tool inputs
+        }
+      } else if (part.type === "tool-result" && !isRunningToolPart(part)) {
+        chars += serializeToolResultValue(part.result).length;
+      }
+    }
+  }
+  return Math.ceil(chars / 4);
+}
+
+/**
+ * Anchors a deterministic once-per-task Zone 4 pressure advisory onto a single immutable
+ * `user` or text/content `tool` message so prior cached turns are never mutated and
+ * subsequent turns in the same task stay 100% byte-identical for provider KV caches.
+ */
+function attachAnchoredNudgeToOpenCodeMessage(
+  msg: SessionRequestMessage,
+  nudgeMessage: string,
+): SessionRequestMessage | null {
+  const advisoryBlock = `<cairn_advisory>\n${nudgeMessage}\n</cairn_advisory>`;
+  if (msg.role === "user") {
+    return {
+      ...msg,
+      content: [...msg.content, { type: "text" as const, text: advisoryBlock }],
+    } as unknown as SessionRequestMessage;
+  }
+  if (msg.role === "tool") {
+    for (let idx = msg.content.length - 1; idx >= 0; idx -= 1) {
+      const part = msg.content[idx];
+      if (
+        part === undefined ||
+        part.type !== "tool-result" ||
+        isRunningToolPart(part)
+      ) {
+        continue;
+      }
+      const res = part.result as unknown;
+      let updatedResult: unknown = null;
+      if (typeof res === "string") {
+        updatedResult = `${res}\n\n${advisoryBlock}`;
+      } else if (
+        res !== null &&
+        typeof res === "object" &&
+        "type" in res &&
+        "value" in res
+      ) {
+        const typed = res as { readonly type: string; readonly value: unknown };
+        if (
+          (typed.type === "text" || typed.type === "error") &&
+          typeof typed.value === "string"
+        ) {
+          updatedResult = {
+            ...typed,
+            value: `${typed.value}\n\n${advisoryBlock}`,
+          };
+        } else if (typed.type === "content" && Array.isArray(typed.value)) {
+          updatedResult = {
+            ...typed,
+            value: [
+              ...typed.value,
+              { type: "text" as const, text: advisoryBlock },
+            ],
+          };
+        }
+      }
+      if (updatedResult !== null) {
+        const nextContent = msg.content.slice();
+        nextContent[idx] = {
+          ...part,
+          result: updatedResult,
+        } as (typeof msg.content)[number];
+        return {
+          ...msg,
+          content: nextContent,
+        } as unknown as SessionRequestMessage;
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Minimum number of post-user messages (assistant + tool turns) within a single
+ * user turn before falling back to anchoring a Zone 4 pressure nudge on a `tool`
+ * message. Preferring `role === "user"` boundaries avoids models treating advisories
+ * appended to tool outputs as untrusted data, while still nudging long single-prompt loops.
+ */
+const SINGLE_TURN_TOOL_FALLBACK_MIN_MSGS = 6;
+
+/** Returns true when the tail message of `messages` (within `[activeStart, length)`) can carry an anchored Zone 4 nudge. */
+export function isNudgeableOpenCodeTail(
+  messages: readonly SessionRequestMessage[],
+  activeStart = 0,
+): boolean {
+  if (messages.length <= activeStart) return false;
+  const tailIdx = messages.length - 1;
+  const tailMsg = messages[tailIdx];
+  if (
+    tailMsg === undefined ||
+    attachAnchoredNudgeToOpenCodeMessage(tailMsg, "check") === null
+  ) {
+    return false;
+  }
+  if (tailMsg.role === "user" && !isOpenCodeBackgroundResultMessage(tailMsg)) {
+    return true;
+  }
+  let lastUserIdx = -1;
+  for (let i = tailIdx - 1; i >= activeStart; i -= 1) {
+    const m = messages[i];
+    if (
+      m !== undefined &&
+      m.role === "user" &&
+      !isOpenCodeBackgroundResultMessage(m)
+    ) {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  const msgsSinceUser =
+    lastUserIdx >= 0 ? tailIdx - lastUserIdx : tailIdx - activeStart + 1;
+  return msgsSinceUser >= SINGLE_TURN_TOOL_FALLBACK_MIN_MSGS;
+}
+
 /**
  * Applies cairn's Stage-1 masked tool outputs and masked synthetic user turns onto
  * OpenCode's outbound message array in place, preserving tool-call / tool-result IDs
@@ -869,18 +1009,6 @@ export async function projectOpenCodeContext(params: {
   syncedMessageCount = converted.nextSyncedCount;
   nextTurnSeq = converted.nextTurnSeq;
 
-  const modelId = `${event.model.providerID}/${event.model.id}`;
-  const updatedCursor: OpenCodeSessionCursor = {
-    activeTaskStartIndex,
-    syncedMessageCount,
-    lastObservedMessageCount: visibleMessages.length,
-    nextTurnSeq,
-    turnSeqFloor,
-    pendingBoundaryAdvance: false,
-    acknowledgeNextColdCache: false,
-    lastModelId: modelId,
-  };
-
   const baseSystem = event.system.filter(
     (part) => part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
   );
@@ -893,20 +1021,70 @@ export async function projectOpenCodeContext(params: {
         })
       : [];
 
+  activeTaskStartIndex = snapToAtomicBoundary(
+    visibleMessages,
+    activeTaskStartIndex,
+  );
+  const activeTaskId = session.state.activeTaskId;
+  const autoMask = options.autoMask ?? true;
+  const activeFeatures =
+    hasAnyCairnFeatures(session, params.cursor) ||
+    inheritedSystemParts.length > 0;
+  const nudgeEnabled =
+    session.state.controllerMode !== "human" &&
+    resolveZone4NudgeThreshold(session.state.budget) > 0;
+
+  const carriedNudgeValid =
+    nudgeEnabled &&
+    !historyShrank &&
+    params.cursor.pendingBoundaryAdvance !== true &&
+    activeTaskId !== null &&
+    params.cursor.nudgedTaskId === activeTaskId &&
+    params.cursor.nudgedMsgIndex !== undefined &&
+    params.cursor.nudgedMessage !== undefined &&
+    params.cursor.nudgedMsgIndex >= activeTaskStartIndex &&
+    params.cursor.nudgedMsgIndex < visibleMessages.length &&
+    !(
+      session.state.controllerMode === "reversible" &&
+      params.cursor.nudgedMessage.includes("cairn_pin")
+    );
+
+  let nudgedTaskId: string | undefined = carriedNudgeValid
+    ? params.cursor.nudgedTaskId
+    : undefined;
+  let nudgedMsgIndex: number | undefined = carriedNudgeValid
+    ? params.cursor.nudgedMsgIndex
+    : undefined;
+  let nudgedMessage: string | undefined = carriedNudgeValid
+    ? params.cursor.nudgedMessage
+    : undefined;
+
+  const modelId = `${event.model.providerID}/${event.model.id}`;
+  const buildUpdatedCursor = (): OpenCodeSessionCursor => ({
+    activeTaskStartIndex,
+    syncedMessageCount,
+    lastObservedMessageCount: visibleMessages.length,
+    nextTurnSeq,
+    turnSeqFloor,
+    pendingBoundaryAdvance: false,
+    acknowledgeNextColdCache: false,
+    lastModelId: modelId,
+    ...(nudgedTaskId !== undefined &&
+    nudgedMsgIndex !== undefined &&
+    nudgedMessage !== undefined
+      ? { nudgedTaskId, nudgedMsgIndex, nudgedMessage }
+      : {}),
+  });
+
   const header: HarnessHeader = {
     systemPrompt:
       baseSystem.map((p) => p.text).join("\n\n") || "OpenCode coding assistant",
   };
 
-  const autoMask = options.autoMask ?? true;
-  const activeFeatures =
-    hasAnyCairnFeatures(session, params.cursor) ||
-    inheritedSystemParts.length > 0;
-
-  if (!activeFeatures && !autoMask) {
+  if (!activeFeatures && !autoMask && !nudgeEnabled) {
     event.messages = visibleMessages;
     return {
-      cursor: updatedCursor,
+      cursor: buildUpdatedCursor(),
       prunedMessageCount: 0,
       maskedToolCount: 0,
       prefixFingerprint: null,
@@ -969,10 +1147,50 @@ export async function projectOpenCodeContext(params: {
     }
   }
 
-  if (!activeFeatures && session.state.maskBatches.length === 0) {
+  // Anchor Zone4PressureAdvisory at most once per task onto the brand-new tail message
+  // (user or text/content tool) so earlier cached turns stay untouched and subsequent
+  // turns stay byte-identical without repeating the nudge.
+  // Also verify the live active slice is actually near the threshold (e.g. not right after
+  // OpenCode compacted the live transcript while canonical turns remain archived in cairn).
+  const pressureAdvisory = prepared.advisories.find(
+    (a) => a.kind === "Zone4PressureAdvisory",
+  );
+  let newlyAnchored = false;
+  if (
+    nudgedTaskId === undefined &&
+    activeTaskId !== null &&
+    pressureAdvisory !== undefined &&
+    visibleMessages.length > activeTaskStartIndex &&
+    estimateOpenCodeMessagesTokens(
+      visibleMessages.slice(activeTaskStartIndex),
+    ) >= Math.floor(pressureAdvisory.nudgeThreshold * 0.85)
+  ) {
+    const tailIdx = visibleMessages.length - 1;
+    const isFreshTail =
+      historyShrank ||
+      params.cursor.lastObservedMessageCount === 0 ||
+      tailIdx >= params.cursor.lastObservedMessageCount;
+    if (
+      isFreshTail &&
+      isNudgeableOpenCodeTail(visibleMessages, activeTaskStartIndex)
+    ) {
+      nudgedTaskId = activeTaskId;
+      nudgedMsgIndex = tailIdx;
+      nudgedMessage = pressureAdvisory.message;
+      newlyAnchored = true;
+    }
+  }
+
+  const hasAnchoredNudge =
+    nudgedMsgIndex !== undefined && nudgedMessage !== undefined;
+  if (
+    !activeFeatures &&
+    session.state.maskBatches.length === 0 &&
+    !hasAnchoredNudge
+  ) {
     event.messages = visibleMessages;
     return {
-      cursor: updatedCursor,
+      cursor: buildUpdatedCursor(),
       prunedMessageCount: 0,
       maskedToolCount: 0,
       prefixFingerprint:
@@ -986,6 +1204,7 @@ export async function projectOpenCodeContext(params: {
   const advisories: string[] = [];
   const seenAdvisoryKeys = new Set<string>();
   for (const adv of [...prepared.advisories, ...initialAdvisories]) {
+    if (adv.kind === "Zone4PressureAdvisory") continue;
     const key = `${adv.kind}:${adv.message}`;
     if (seenAdvisoryKeys.has(key)) continue;
     seenAdvisoryKeys.add(key);
@@ -1024,10 +1243,6 @@ export async function projectOpenCodeContext(params: {
     event.system = baseSystem;
   }
 
-  activeTaskStartIndex = snapToAtomicBoundary(
-    visibleMessages,
-    activeTaskStartIndex,
-  );
   const prunedMessageCount = activeTaskStartIndex;
   const slicedMessages = visibleMessages.slice(activeTaskStartIndex);
 
@@ -1101,6 +1316,35 @@ export async function projectOpenCodeContext(params: {
     activeMasks,
   );
   let projectedMessages = maskedResult.messages;
+
+  // Apply anchored once-per-task Zone 4 pressure nudge at its exact active-slice index
+  // BEFORE any leading-message Zone 2–3 insertion so indices remain 100% aligned.
+  let nudgeApplied = false;
+  if (nudgedMsgIndex !== undefined && nudgedMessage !== undefined) {
+    const relIdx = nudgedMsgIndex - activeTaskStartIndex;
+    const targetMsg = projectedMessages[relIdx];
+    if (
+      relIdx >= 0 &&
+      relIdx < projectedMessages.length &&
+      targetMsg !== undefined &&
+      targetMsg === slicedMessages[relIdx]
+    ) {
+      const annotated = attachAnchoredNudgeToOpenCodeMessage(
+        targetMsg,
+        nudgedMessage,
+      );
+      if (annotated !== null) {
+        projectedMessages = projectedMessages.slice();
+        projectedMessages[relIdx] = annotated;
+        nudgeApplied = true;
+      }
+    }
+  }
+  if (newlyAnchored && !nudgeApplied) {
+    nudgedTaskId = undefined;
+    nudgedMsgIndex = undefined;
+    nudgedMessage = undefined;
+  }
 
   // For providers with atomic systemInstruction caching (e.g. Gemini), prepend Zones 2–3
   // into the leading user message so Zone 1 (event.system) stays 100% immutable across closeTask.
@@ -1203,7 +1447,7 @@ export async function projectOpenCodeContext(params: {
   }
 
   return {
-    cursor: { ...updatedCursor, activeTaskStartIndex },
+    cursor: buildUpdatedCursor(),
     prunedMessageCount,
     maskedToolCount: maskedResult.maskedCount,
     prefixFingerprint: projection?.prefixFingerprint ?? null,
