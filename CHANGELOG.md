@@ -2,6 +2,17 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.4.0 (2026-12-20)
+
+### Features
+
+- **Upgraded to `@sayedhfatimi/cairn@^0.6.0` with economics-aware Stage-1 masking (`src/provider-bridge.ts`, `src/projector.ts`, `src/index.ts`):** Added and exported `inferCacheWriteToReadRatio(modelId)` (25:1 Claude 5.x/Vertex/Bedrock, 12.5:1 Claude 4.x/3.x, 10:1 GPT-5/o3/o4 & Gemini Flash, 2:1 GPT-4o, 4:1 default) and passed `cacheEconomics` into `compactWorkingMaterial()` so Stage-1 skips unamortized mid-task cache rewrites under high cache-write pricing.
+- **Surgical, read-only `cairn_restore` & OpenCode V2 Code Mode hardening (`src/tools.ts`, `src/projector.ts`):**
+  - Switched `cairn_restore` to `cairn`'s pure read-only `session.readArchive()` with `query`, `contextLines`, `includeToolOutputs`, and `maxChars` (`24,000` default), wrapped in explicit `try/catch` error handling, and marked both `cairn_inspect` and `cairn_restore` with `options: { codemode: { idempotent: true } }`.
+  - Scoped `suppressedRestoreIds` strictly to `execute` / `*cairn_restore` carrier tools and legacy `(restoreId=...)` headers so read-only `cairn_restore` never suppresses a subsequent human `/cairn restore <sameRef>` and Stage-1 never masks restored archive outputs even inside OpenCode Code Mode `execute` wrappers.
+- **Window & cache telemetry + plan-mode clarity (`src/commands.ts`, `src/session-manager.ts`, `src/tools.ts`):** Enriched `/cairn inspect` and `cairn_inspect` with `Window & Cache: ~<tok> working tok (compaction threshold ...) | idle <sec>s / <ttl>s TTL (WARM|COLD)`, and clarified plan-mode safety (_"writes no project files (safe in plan mode)"_) on all 5 `cairn_*` tool descriptions.
+- **Reproducible 10-task deterministic output-quality suite (`scripts/live-quality.ts`, `scripts/quality-suite.ts`, `bun run live:quality`):** Added a zero-LLM-judge 10-task adversarial Policy Engine benchmark (ADR v1→v2→v3 contradictions, 224 KB log noise, deleted-log archive archaeology, 44 checks, 440 property-fuzz trials). On `anthropic/claude-sonnet-5-5`, `opencode-cairn@0.4.0` achieved **100.00 / 100** quality with **−69.5% input tokens**, **−12.6% USD cost**, and **−4.4% wall-clock duration** (a **107.4-pp** cost swing from pre-fix +94.8%).
+
 ## 0.3.0 (2026-12-20)
 
 ### Features
