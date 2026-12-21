@@ -7,8 +7,10 @@ import {
   asToolCallId,
   type CanonicalSessionState,
   type ContextSession,
+  extractLegacyRestoreIds,
   type HarnessHeader,
   inferCacheWriteToReadRatio,
+  isCairnRestoreToolName,
   type MaskableTurnClassifier,
   type RequestProjection,
   resolveZone4NudgeThreshold,
@@ -1272,18 +1274,7 @@ export async function projectOpenCodeContext(params: {
   // Read-only `cairn_restore` results never append SpanRestored events and MUST NEVER
   // suppress a subsequent human `/cairn restore <sameRef>` in the same task.
   const isRestoreCarrierTool = (name: string): boolean =>
-    name === "execute" || /(?:^|[._:/-])cairn_restore$/i.test(name);
-
-  const extractLegacyRestoreIds = (rawText: string): string[] => {
-    const ids: string[] = [];
-    const re = /Restored cairn:\/\/[^\s"'\\,})\]]+ \(restoreId=([^\s)]+)\)/g;
-    let m: RegExpExecArray | null = re.exec(rawText);
-    while (m !== null) {
-      if (m[1] !== undefined) ids.push(m[1]);
-      m = re.exec(rawText);
-    }
-    return ids;
-  };
+    name === "execute" || isCairnRestoreToolName(name);
 
   const suppressedRestoreIds = new Set<string>();
   for (const msg of slicedMessages) {

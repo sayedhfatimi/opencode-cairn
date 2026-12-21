@@ -4,6 +4,7 @@ import {
   type ArchiveRef,
   asPinId,
   type ControllerMode,
+  formatRestoreToolResult,
   parseArchiveRef,
   type RestoreOptions,
   type SessionSnapshot,
@@ -342,7 +343,7 @@ export function registerCairnTools(
           restoreOptions,
         );
         return {
-          content: `Restored ${trimmedRef} (read-only):\n${resolved.content.length > 0 ? resolved.content : "(empty)"}`,
+          content: formatRestoreToolResult(trimmedRef, resolved.content),
         };
       } catch (err) {
         return {
