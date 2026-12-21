@@ -8,7 +8,7 @@ import {
   isOneOf,
   parseArchiveRef,
 } from "@sayedhfatimi/cairn/core";
-import { classifyOpenCodeSyntheticTurn } from "./projector.js";
+import { classifyOpenCodeSyntheticTurn } from "./opencode-messages.js";
 import {
   type CairnSessionManager,
   formatInspection,

@@ -1,18 +1,17 @@
 import { createCairnPlugin } from "./plugin.js";
 
 export { executeCairnCommand } from "./commands.js";
-export { type CreateCairnPluginOptions, createCairnPlugin } from "./plugin.js";
 export {
-  CAIRN_CONTROL_METADATA_KEY,
-  CAIRN_SYSTEM_METADATA_KEY,
   classifyOpenCodeSyntheticTurn,
   convertOpenCodeMessagesToTurns,
   isCairnControlMessage,
+  snapToAtomicBoundary,
+} from "./opencode-messages.js";
+export { type CreateCairnPluginOptions, createCairnPlugin } from "./plugin.js";
+export {
   type ProjectContextResult,
   projectInheritedParentContext,
   projectOpenCodeContext,
-  renderCairnSystemParts,
-  snapToAtomicBoundary,
 } from "./projector.js";
 export {
   inferCacheWriteToReadRatio,
@@ -42,5 +41,10 @@ export type {
   OpenCodeSessionCursor,
   StorageLike,
 } from "./types.js";
+export {
+  CAIRN_CONTROL_METADATA_KEY,
+  CAIRN_SYSTEM_METADATA_KEY,
+} from "./types.js";
+export { renderCairnSystemParts } from "./zone-render.js";
 
 export default createCairnPlugin();

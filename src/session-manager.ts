@@ -23,7 +23,7 @@ import {
   convertOpenCodeMessagesToTurns,
   isOpenCodeBackgroundResultMessage,
   snapToAtomicBoundary,
-} from "./projector.js";
+} from "./opencode-messages.js";
 import { OpenCodeProviderAdapter } from "./provider-bridge.js";
 import type { OpenCodeStorageSessionStore } from "./storage-store.js";
 import {

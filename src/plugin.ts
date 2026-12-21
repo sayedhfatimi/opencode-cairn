@@ -8,14 +8,13 @@ import {
 } from "@sayedhfatimi/cairn/core";
 import { executeCairnCommand } from "./commands.js";
 import {
-  CAIRN_CONTROL_METADATA_KEY,
-  CAIRN_SYSTEM_METADATA_KEY,
   estimateOpenCodeMessagesTokens,
   isCairnControlMessage,
-  isNudgeableOpenCodeTail,
+} from "./opencode-messages.js";
+import { isNudgeableOpenCodeTail } from "./pressure-nudge.js";
+import {
   projectInheritedParentContext,
   projectOpenCodeContext,
-  renderCairnSystemPartsFromSnapshot,
 } from "./projector.js";
 import { OpenCodeSummarizer, type TextGenerator } from "./provider-bridge.js";
 import {
@@ -29,9 +28,12 @@ import {
   registerCairnTools,
 } from "./tools.js";
 import {
+  CAIRN_CONTROL_METADATA_KEY,
+  CAIRN_SYSTEM_METADATA_KEY,
   type CairnPluginOptions,
   INHERIT_PARENT_CONTEXT_MODES,
 } from "./types.js";
+import { renderCairnSystemPartsFromSnapshot } from "./zone-render.js";
 
 function parsePluginOptions(raw: unknown): CairnPluginOptions {
   if (raw === null || raw === undefined || typeof raw !== "object") {

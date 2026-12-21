@@ -9,10 +9,9 @@ import { executeCairnCommand } from "../src/commands.js";
 import { toCairnSessionId } from "../src/ids.js";
 import {
   convertOpenCodeMessagesToTurns,
-  projectOpenCodeContext,
-  renderCairnSystemPartsFromSnapshot,
   snapToAtomicBoundary,
-} from "../src/projector.js";
+} from "../src/opencode-messages.js";
+import { projectOpenCodeContext } from "../src/projector.js";
 import {
   inferCacheWriteToReadRatio,
   OpenCodeSummarizer,
@@ -23,6 +22,7 @@ import {
 } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
 import { registerCairnTools } from "../src/tools.js";
+import { renderCairnSystemPartsFromSnapshot } from "../src/zone-render.js";
 import {
   assistantMsg,
   assistantToolCallMsg,

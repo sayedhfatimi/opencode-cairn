@@ -5,14 +5,12 @@ import type {
 } from "@opencode/plugin/promise/session";
 import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
 import { type ArchiveRef, parseArchiveRef } from "@sayedhfatimi/cairn/core";
-import {
-  CAIRN_CONTROL_METADATA_KEY,
-  projectOpenCodeContext,
-  snapToAtomicBoundary,
-} from "../src/projector.js";
+import { snapToAtomicBoundary } from "../src/opencode-messages.js";
+import { projectOpenCodeContext } from "../src/projector.js";
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
 import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
+import { CAIRN_CONTROL_METADATA_KEY } from "../src/types.js";
 import {
   assistantMsg,
   assistantToolCallMsg,

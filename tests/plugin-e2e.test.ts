@@ -7,7 +7,7 @@ import type {
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
 import { createCairnPlugin } from "../src/plugin.js";
-import { CAIRN_CONTROL_METADATA_KEY } from "../src/projector.js";
+import { CAIRN_CONTROL_METADATA_KEY } from "../src/types.js";
 import { createFakeHost } from "./helpers.js";
 
 describe("opencode-cairn end-to-end plugin host", () => {

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionRequestMessage } from "@opencode/plugin/promise/session";
 import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
+import { classifyOpenCodeSyntheticTurn } from "../src/opencode-messages.js";
 import { createCairnPlugin } from "../src/plugin.js";
-import { classifyOpenCodeSyntheticTurn } from "../src/projector.js";
 import type { CairnPluginOptions } from "../src/types.js";
 import { createFakeHost } from "./helpers.js";
 

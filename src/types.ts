@@ -81,6 +81,11 @@ export const INITIAL_CURSOR: OpenCodeSessionCursor = {
   nextTurnSeq: 0,
 };
 
+/** `metadata` key marking cairn's own `event.system` parts (value: zone number or tag). */
+export const CAIRN_SYSTEM_METADATA_KEY = "cairnZone";
+/** `metadata` key marking synthetic /cairn command notices (never sent to the LLM). */
+export const CAIRN_CONTROL_METADATA_KEY = "cairnControl";
+
 export interface CairnControlMetadata {
   readonly cairnControl?: boolean;
 }
