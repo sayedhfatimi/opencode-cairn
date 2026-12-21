@@ -56,7 +56,6 @@ export type {
 export {
   CAIRN_CONTROL_METADATA_KEY,
   CAIRN_SYSTEM_METADATA_KEY,
-  INHERIT_PARENT_CONTEXT_MODES,
 } from "./types.js";
 export { renderCairnSystemParts, type SystemPart } from "./zone-render.js";
 

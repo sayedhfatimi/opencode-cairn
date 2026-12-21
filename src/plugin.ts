@@ -46,8 +46,8 @@ import {
 interface ContextHookDeps {
   readonly manager: CairnSessionManager;
   readonly pluginOptions: CairnPluginOptions;
-  /** Test clock; projection uses `Date.now()` without one. */
-  readonly clock?: Clock;
+  /** Read on every hook call (as `overrides?.clock?.now()`); projection uses `Date.now()` without a clock. */
+  readonly overrides: CreateCairnPluginOptions | undefined;
 }
 
 /** System part asking OpenCode's compaction summary to keep cairn's Zones 2–3 verbatim. */
@@ -60,7 +60,7 @@ const COMPACTION_GUARD_TEXT =
  * session is idle). Fails open: errors are logged, never thrown into OpenCode.
  */
 async function handleContextEvent(
-  { manager, pluginOptions, clock }: ContextHookDeps,
+  { manager, pluginOptions, overrides }: ContextHookDeps,
   event: SessionContext,
 ): Promise<void> {
   try {
@@ -117,7 +117,7 @@ async function handleContextEvent(
         cursor,
         options: pluginOptions,
         inheritedParent: inherited,
-        ...(clock !== undefined ? { nowMs: clock.now() } : {}),
+        nowMs: overrides?.clock?.now(),
       });
       await manager.saveCursor(event.sessionID, result.cursor);
     });
@@ -205,7 +205,7 @@ export function createCairnPlugin(
       const hookDeps: ContextHookDeps = {
         manager,
         pluginOptions,
-        ...(overrides?.clock !== undefined ? { clock: overrides.clock } : {}),
+        overrides,
       };
       const disposables: Array<{ dispose(): Promise<void> }> = [];
 

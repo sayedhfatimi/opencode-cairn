@@ -204,12 +204,16 @@ export class CairnSessionManager {
     });
   }
 
-  /** Returns the effective default BudgetConfig without opening or mutating storage. */
-  getEffectiveBudget(): BudgetConfig {
+  private buildBudget(): BudgetConfig {
     return {
       ...DEFAULT_BUDGET_CONFIG,
       ...sanitizeBudgetPatch(this.pluginOptions.budget),
     };
+  }
+
+  /** Returns the effective default BudgetConfig without opening or mutating storage. */
+  getEffectiveBudget(): BudgetConfig {
+    return this.buildBudget();
   }
 
   async hasActiveState(sessionID: string): Promise<boolean> {
@@ -413,7 +417,7 @@ export class CairnSessionManager {
           provider,
           summarizer: this.summarizer,
           clock: this.clock,
-          budget: this.getEffectiveBudget(),
+          budget: this.buildBudget(),
           approvalMode:
             this.pluginOptions.approvalMode ?? DEFAULT_APPROVAL_MODE,
           controllerMode:
