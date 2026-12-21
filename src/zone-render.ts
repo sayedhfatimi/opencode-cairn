@@ -1,4 +1,7 @@
-import type { SessionContext } from "@opencode/plugin/promise/session";
+import type {
+  SessionContext,
+  SessionRequestMessage,
+} from "@opencode/plugin/promise/session";
 import {
   type CanonicalSessionState,
   type EpistemicAuthority,
@@ -7,6 +10,7 @@ import {
   type SessionSnapshot,
 } from "@sayedhfatimi/cairn/core";
 import { modelTag, ZONE_MODEL_TAG } from "./authority.js";
+import { prependTextPart, syntheticUserMessage } from "./opencode-messages.js";
 import { CAIRN_SYSTEM_METADATA_KEY, type CairnPluginOptions } from "./types.js";
 
 export type SystemPart = SessionContext["system"][number];
@@ -255,6 +259,42 @@ export function buildZone4Envelope(
   return ["<cairn_working_context>", ...lines, "</cairn_working_context>"].join(
     "\n",
   );
+}
+
+/**
+ * Places Zones 2–3 in a leading `<cairn_session_context>` block: prepended to the first
+ * message when it is a `user` message, otherwise as a new leading `user` message.
+ */
+export function withLeadingZone23Block(
+  messages: readonly SessionRequestMessage[],
+  parts: readonly SystemPart[],
+): SessionRequestMessage[] {
+  const zone23Block = [
+    "<cairn_session_context>",
+    ...parts.map((p) => p.text),
+    "</cairn_session_context>",
+  ].join("\n\n");
+  const first = messages[0];
+  if (first !== undefined && first.role === "user") {
+    return [prependTextPart(first, zone23Block), ...messages.slice(1)];
+  }
+  return [syntheticUserMessage(zone23Block), ...messages];
+}
+
+/**
+ * Places the Zone 4 envelope in the trailing `user` message (prepended, so no two `user`
+ * messages are consecutive), or appends it as a new `user` message.
+ */
+export function withZone4Envelope(
+  messages: readonly SessionRequestMessage[],
+  envelope: string,
+): SessionRequestMessage[] {
+  const lastIdx = messages.length - 1;
+  const last = lastIdx >= 0 ? messages[lastIdx] : undefined;
+  if (last !== undefined && last.role === "user") {
+    return [...messages.slice(0, lastIdx), prependTextPart(last, envelope)];
+  }
+  return [...messages, syntheticUserMessage(envelope)];
 }
 
 export function resolveZone23Placement(

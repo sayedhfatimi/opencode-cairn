@@ -38,6 +38,25 @@ export const classifyOpenCodeSyntheticTurn: MaskableTurnClassifier = (turn) => {
   return null;
 };
 
+/** A synthetic OpenCode `user` message holding one text part. */
+export function syntheticUserMessage(text: string): SessionRequestMessage {
+  return {
+    role: "user" as const,
+    content: [{ type: "text" as const, text }],
+  } as unknown as SessionRequestMessage;
+}
+
+/** A copy of `msg` with a text part inserted before its existing content parts. */
+export function prependTextPart(
+  msg: SessionRequestMessage,
+  text: string,
+): SessionRequestMessage {
+  return {
+    ...msg,
+    content: [{ type: "text" as const, text }, ...msg.content],
+  } as unknown as SessionRequestMessage;
+}
+
 /** Returns true for synthetic status notices emitted by /cairn commands (never sent to LLM). */
 export function isCairnControlMessage(msg: SessionRequestMessage): boolean {
   return msg.metadata?.[CAIRN_CONTROL_METADATA_KEY] === true;

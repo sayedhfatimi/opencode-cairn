@@ -25,6 +25,7 @@ import {
   isRunningToolPart,
   serializeToolResultValue,
   snapToAtomicBoundary,
+  syntheticUserMessage,
 } from "./opencode-messages.js";
 import {
   attachAnchoredNudgeToOpenCodeMessage,
@@ -49,6 +50,8 @@ import {
   renderCairnSystemParts,
   renderCairnSystemPartsFromSnapshot,
   resolveZone23Placement,
+  withLeadingZone23Block,
+  withZone4Envelope,
 } from "./zone-render.js";
 
 /** Turns Stage-1 masking assumes are left in the task when weighing cache-write cost. */
@@ -59,6 +62,9 @@ const STAGE1_EXPECTED_REMAINING_TURNS = 4;
  * a pressure nudge is anchored, so a nudge is not anchored right after OpenCode compacted.
  */
 const NUDGE_LIVE_SLICE_MIN_RATIO = 0.85;
+
+/** Synthetic `user` turn that opens Zone 4 when it would otherwise start with an assistant turn. */
+const TASK_BOUNDARY_TEXT = "[Task boundary — previous task archived to Zone 3]";
 
 function hasAnyCairnFeatures(
   session: ContextSession<RequestProjection>,
@@ -511,32 +517,10 @@ export async function projectOpenCodeContext(params: {
   // For providers with atomic systemInstruction caching (e.g. Gemini), prepend Zones 2–3
   // into the leading user message so Zone 1 (event.system) stays 100% immutable across closeTask.
   if (placement === "leading-message" && cairnSystemParts.length > 0) {
-    const zone23Block = [
-      "<cairn_session_context>",
-      ...cairnSystemParts.map((p) => p.text),
-      "</cairn_session_context>",
-    ].join("\n\n");
-    const first = projectedMessages[0];
-    if (first !== undefined && first.role === "user") {
-      projectedMessages = [
-        {
-          ...first,
-          content: [
-            { type: "text" as const, text: zone23Block },
-            ...first.content,
-          ],
-        } as unknown as SessionRequestMessage,
-        ...projectedMessages.slice(1),
-      ];
-    } else {
-      projectedMessages = [
-        {
-          role: "user" as const,
-          content: [{ type: "text" as const, text: zone23Block }],
-        } as unknown as SessionRequestMessage,
-        ...projectedMessages,
-      ];
-    }
+    projectedMessages = withLeadingZone23Block(
+      projectedMessages,
+      cairnSystemParts,
+    );
   } else {
     // Mid-turn model-invoked cairn_close_task leaves [A_call(cairn_close_task), T_result]
     // as the start of Zone 4 (possibly preceded by OpenCode system control markers).
@@ -550,15 +534,7 @@ export async function projectOpenCodeContext(params: {
     ) {
       projectedMessages = [
         ...projectedMessages.slice(0, firstNonControlIdx),
-        {
-          role: "user" as const,
-          content: [
-            {
-              type: "text" as const,
-              text: "[Task boundary — previous task archived to Zone 3]",
-            },
-          ],
-        } as unknown as SessionRequestMessage,
+        syntheticUserMessage(TASK_BOUNDARY_TEXT),
         ...projectedMessages.slice(firstNonControlIdx),
       ];
     }
@@ -571,29 +547,7 @@ export async function projectOpenCodeContext(params: {
     suppressedRestoreIds,
   );
   if (envelope !== null) {
-    const lastIdx = projectedMessages.length - 1;
-    const lastProjected = lastIdx >= 0 ? projectedMessages[lastIdx] : undefined;
-    if (lastProjected !== undefined && lastProjected.role === "user") {
-      // Merge into trailing user message's content parts to avoid consecutive `user` messages.
-      projectedMessages = [
-        ...projectedMessages.slice(0, lastIdx),
-        {
-          ...lastProjected,
-          content: [
-            { type: "text" as const, text: envelope },
-            ...lastProjected.content,
-          ],
-        } as unknown as SessionRequestMessage,
-      ];
-    } else {
-      projectedMessages = [
-        ...projectedMessages,
-        {
-          role: "user" as const,
-          content: [{ type: "text" as const, text: envelope }],
-        } as unknown as SessionRequestMessage,
-      ];
-    }
+    projectedMessages = withZone4Envelope(projectedMessages, envelope);
   }
 
   event.messages = projectedMessages;
@@ -654,31 +608,6 @@ export function projectInheritedParentContext(params: {
   }
 
   event.system = baseSystem;
-  const zone23Block = [
-    "<cairn_session_context>",
-    ...parts.map((p) => p.text),
-    "</cairn_session_context>",
-  ].join("\n\n");
-  const first = visibleMessages[0];
-  if (first !== undefined && first.role === "user") {
-    event.messages = [
-      {
-        ...first,
-        content: [
-          { type: "text" as const, text: zone23Block },
-          ...first.content,
-        ],
-      } as unknown as SessionRequestMessage,
-      ...visibleMessages.slice(1),
-    ];
-  } else {
-    event.messages = [
-      {
-        role: "user" as const,
-        content: [{ type: "text" as const, text: zone23Block }],
-      } as unknown as SessionRequestMessage,
-      ...visibleMessages,
-    ];
-  }
+  event.messages = withLeadingZone23Block(visibleMessages, parts);
   return true;
 }
