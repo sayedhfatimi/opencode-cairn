@@ -13,7 +13,7 @@ import {
   type RequestProjection,
   type ResolvedArchiveContent,
   type RestoreOptions,
-  type SessionSnapshot,
+  type SessionInspection,
   type StubId,
   type SummarizationPort,
   sanitizeBudgetPatch,
@@ -43,6 +43,7 @@ import type { OpenCodeStorageSessionStore } from "./storage-store.js";
 import {
   type CairnPluginOptions,
   INITIAL_CURSOR,
+  type InheritedParentContext,
   type OpenCodeSessionCursor,
   withoutNudgeAnchor,
 } from "./types.js";
@@ -97,6 +98,18 @@ export interface SessionManagerOptions {
   readonly resolveParentSessionId?: ParentSessionResolver;
   /** Maximum cached live ContextSession handles retained in memory (default 64). */
   readonly maxCachedSessions?: number;
+}
+
+/** A session's inspection (null while cairn is inactive) and its stored cursor. */
+export interface OpenCodeInspection {
+  readonly snapshot: SessionInspection | null;
+  readonly cursor: OpenCodeSessionCursor;
+}
+
+/** An inspection plus the nearest active ancestor's, when one is inherited. */
+export interface InheritedSessionInspection extends OpenCodeInspection {
+  readonly inheritedFrom: string | null;
+  readonly parentSnapshot: SessionInspection | null;
 }
 
 export interface CloseAndAdvanceTaskParams {
@@ -292,10 +305,9 @@ export class CairnSessionManager {
    * Returns the nearest active ancestor session's read-only snapshot when parent
    * inheritance is enabled (default `"readonly"`), or null when no active ancestor exists.
    */
-  async getInheritedParentSnapshot(sessionID: string): Promise<{
-    readonly parentSessionId: string;
-    readonly snapshot: SessionSnapshot;
-  } | null> {
+  async getInheritedParentSnapshot(
+    sessionID: string,
+  ): Promise<InheritedParentContext | null> {
     const ancestors = await this.listAncestorSessionIds(sessionID);
     for (const ancestorId of ancestors) {
       if (!(await this.hasActiveState(ancestorId))) {
@@ -636,10 +648,7 @@ export class CairnSessionManager {
     });
   }
 
-  async inspect(sessionID: string): Promise<{
-    readonly snapshot: SessionSnapshot | null;
-    readonly cursor: OpenCodeSessionCursor;
-  }> {
+  async inspect(sessionID: string): Promise<OpenCodeInspection> {
     if (!(await this.hasActiveState(sessionID))) {
       return { snapshot: null, cursor: { ...INITIAL_CURSOR } };
     }
@@ -648,12 +657,9 @@ export class CairnSessionManager {
     return { snapshot: session.inspect(), cursor };
   }
 
-  async inspectWithInheritance(sessionID: string): Promise<{
-    readonly snapshot: SessionSnapshot | null;
-    readonly cursor: OpenCodeSessionCursor;
-    readonly inheritedFrom: string | null;
-    readonly parentSnapshot: SessionSnapshot | null;
-  }> {
+  async inspectWithInheritance(
+    sessionID: string,
+  ): Promise<InheritedSessionInspection> {
     // Acquire own lock and ancestor lock sequentially (never nested) to prevent AB-BA deadlocks.
     const own = await this.runExclusive(sessionID, () =>
       this.inspect(sessionID),

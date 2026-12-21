@@ -37,13 +37,11 @@ export function createTrailingAssistantFetcher(
   ctx: Context,
 ): TrailingAssistantFetcher {
   return async (sessionID: string): Promise<string | null> => {
-    const contextFn = (
-      ctx.session as {
-        readonly context?: (input: {
-          readonly sessionID: string;
-        }) => Promise<readonly unknown[]>;
-      }
-    ).context;
+    // Hosts without `session.context` (older or test hosts) skip the trailing sync.
+    // Called unbound, as before.
+    const contextFn:
+      | ((input: { readonly sessionID: string }) => Promise<readonly unknown[]>)
+      | undefined = ctx.session.context;
     if (typeof contextFn !== "function") {
       return null;
     }
@@ -82,13 +80,12 @@ export function createParentSessionResolver(
   ctx: Context,
 ): ParentSessionResolver {
   return async (sessionID: string): Promise<string | null> => {
-    const getFn = (
-      ctx.session as {
-        readonly get?: (input: {
+    // Hosts without `session.get` resolve no parents. Called unbound, as before.
+    const getFn:
+      | ((input: {
           readonly sessionID: string;
-        }) => Promise<{ readonly parentID?: unknown } | null | undefined>;
-      }
-    ).get;
+        }) => Promise<{ readonly parentID?: unknown } | null | undefined>)
+      | undefined = ctx.session.get;
     if (typeof getFn !== "function") {
       return null;
     }

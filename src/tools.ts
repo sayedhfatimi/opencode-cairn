@@ -8,7 +8,7 @@ import {
   formatRestoreToolResult,
   parseArchiveRef,
   type RestoreOptions,
-  type SessionSnapshot,
+  type SessionInspection,
   type TaskCloseOutcome,
 } from "@sayedhfatimi/cairn/core";
 import { isModelAuthored, MODEL_AUTHORITY } from "./authority.js";
@@ -21,7 +21,7 @@ const MODEL_PIN_HYGIENE_THRESHOLD = 3;
 const MAX_HYGIENE_PIN_LIST = 10;
 const HYGIENE_PIN_PREVIEW_CHARS = 72;
 
-function formatModelPinHygieneHint(snapshot: SessionSnapshot): string {
+function formatModelPinHygieneHint(snapshot: SessionInspection): string {
   const modelPins = [
     ...snapshot.consolidatedPins,
     ...snapshot.inPlacePins,

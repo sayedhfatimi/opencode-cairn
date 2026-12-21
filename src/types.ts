@@ -4,6 +4,7 @@ import type {
   ColdCacheMode,
   ControllerMode,
   HarnessCursorBase,
+  SessionInspection,
 } from "@sayedhfatimi/cairn/core";
 
 export interface StorageLike {
@@ -104,4 +105,10 @@ export const CAIRN_CONTROL_METADATA_KEY = "cairnControl";
 
 export interface CairnControlMetadata {
   readonly cairnControl?: boolean;
+}
+
+/** The nearest active ancestor session's read-only state, inherited by a child session. */
+export interface InheritedParentContext {
+  readonly parentSessionId: string;
+  readonly snapshot: SessionInspection;
 }

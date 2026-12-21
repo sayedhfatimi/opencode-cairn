@@ -10,7 +10,7 @@ import {
   isCairnRestoreToolName,
   type RequestProjection,
   resolveZone4NudgeThreshold,
-  type SessionSnapshot,
+  type SessionInspection,
   type TextBlock,
 } from "@sayedhfatimi/cairn/core";
 import {
@@ -41,7 +41,11 @@ import {
   type MaskedUserTurnEntry,
   pushUserTurnMask,
 } from "./stage1-masks.js";
-import type { CairnPluginOptions, OpenCodeSessionCursor } from "./types.js";
+import type {
+  CairnPluginOptions,
+  InheritedParentContext,
+  OpenCodeSessionCursor,
+} from "./types.js";
 import {
   buildZone4Envelope,
   hasZone23Content,
@@ -94,17 +98,19 @@ export interface ProjectContextResult {
  * Synchronizes OpenCode's messages into cairn and projects Zones 2–4 onto `event.system`
  * and `event.messages` without mutating OpenCode's underlying persisted history.
  */
-export async function projectOpenCodeContext(params: {
+export interface ProjectContextParams {
   readonly session: ContextSession<RequestProjection>;
   readonly event: SessionContext;
   readonly cursor: OpenCodeSessionCursor;
   readonly options: CairnPluginOptions;
-  readonly inheritedParent?: {
-    readonly parentSessionId: string;
-    readonly snapshot: SessionSnapshot;
-  } | null;
+  readonly inheritedParent?: InheritedParentContext | null;
+  /** Defaults to `Date.now()`. */
   readonly nowMs?: number;
-}): Promise<ProjectContextResult> {
+}
+
+export async function projectOpenCodeContext(
+  params: ProjectContextParams,
+): Promise<ProjectContextResult> {
   const { session, event, options } = params;
   const nowMs = params.nowMs ?? Date.now();
 
@@ -564,13 +570,17 @@ export async function projectOpenCodeContext(params: {
  * Projects a parent session's Zones 2–3 read-only into a child subagent's context
  * without creating or mutating any cairn state for the child session.
  */
-export function projectInheritedParentContext(params: {
-  readonly parentSnapshot: SessionSnapshot;
+export interface ProjectInheritedParentContextParams {
+  readonly parentSnapshot: SessionInspection;
   readonly parentSessionId: string;
   readonly event: SessionContext;
   readonly visibleMessages: readonly SessionRequestMessage[];
   readonly options: CairnPluginOptions;
-}): boolean {
+}
+
+export function projectInheritedParentContext(
+  params: ProjectInheritedParentContextParams,
+): boolean {
   const { parentSnapshot, parentSessionId, event, visibleMessages, options } =
     params;
   const parts = renderCairnSystemPartsFromSnapshot(parentSnapshot, {

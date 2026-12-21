@@ -1,6 +1,6 @@
 import {
   resolveZone4NudgeThreshold,
-  type SessionSnapshot,
+  type SessionInspection,
 } from "@sayedhfatimi/cairn/core";
 import { INSPECT_MODEL_TAG, modelTag, ZONE_MODEL_TAG } from "./authority.js";
 import { DEFAULT_CACHE_TTL_MS } from "./config.js";
@@ -14,7 +14,7 @@ export interface FormatInspectionOptions {
   readonly nowMs?: number;
   readonly cacheTTLMs?: number;
   readonly inheritedFrom?: string | null;
-  readonly parentSnapshot?: SessionSnapshot | null;
+  readonly parentSnapshot?: SessionInspection | null;
 }
 
 /** The inherited parent's own inspect text (same clock and TTL), when there is one. */
@@ -40,7 +40,7 @@ function formatInheritedParent(opts: FormatInspectionOptions | undefined): {
 }
 
 export function formatInspection(
-  snapshot: SessionSnapshot | null,
+  snapshot: SessionInspection | null,
   cursor: OpenCodeSessionCursor,
   opts?: FormatInspectionOptions,
 ): string {

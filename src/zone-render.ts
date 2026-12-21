@@ -7,7 +7,7 @@ import {
   type EpistemicAuthority,
   PROVISIONAL_MARKER,
   type RequestProjection,
-  type SessionSnapshot,
+  type SessionInspection,
 } from "@sayedhfatimi/cairn/core";
 import { modelTag, ZONE_MODEL_TAG } from "./authority.js";
 import { prependTextPart, syntheticUserMessage } from "./opencode-messages.js";
@@ -130,11 +130,11 @@ export function renderCairnSystemParts(
 }
 
 /**
- * Renders Zones 2–3 from a read-only `SessionSnapshot` without running `prepareRequest()`
+ * Renders Zones 2–3 from a read-only `SessionInspection` without running `prepareRequest()`
  * (used both for blocked-request fallback and for OpenCode's `compaction` hook).
  */
 export function renderCairnSystemPartsFromSnapshot(
-  snapshot: SessionSnapshot,
+  snapshot: SessionInspection,
   options?: {
     readonly includeInPlacePins?: boolean;
     readonly inheritedFromSessionId?: string | null;
@@ -156,7 +156,7 @@ export function renderCairnSystemPartsFromSnapshot(
 }
 
 /** True when a snapshot has anything Zones 2–3 would render (plan, pins, lessons or stubs). */
-export function hasZone23Content(snapshot: SessionSnapshot): boolean {
+export function hasZone23Content(snapshot: SessionInspection): boolean {
   return (
     snapshot.livingPlan !== null ||
     snapshot.consolidatedPins.length > 0 ||
