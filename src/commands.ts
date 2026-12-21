@@ -8,11 +8,9 @@ import {
   isOneOf,
   parseArchiveRef,
 } from "@sayedhfatimi/cairn/core";
+import { formatInspection } from "./inspection-format.js";
 import { classifyOpenCodeSyntheticTurn } from "./opencode-messages.js";
-import {
-  type CairnSessionManager,
-  formatInspection,
-} from "./session-manager.js";
+import type { CairnSessionManager } from "./session-manager.js";
 
 const HELP_TEXT = [
   "cairn commands (/cairn <subcommand>):",

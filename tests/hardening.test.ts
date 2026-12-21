@@ -7,6 +7,7 @@ import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
 import type { ArchiveRef } from "@sayedhfatimi/cairn/core";
 import { executeCairnCommand } from "../src/commands.js";
 import { toCairnSessionId } from "../src/ids.js";
+import { formatInspection } from "../src/inspection-format.js";
 import {
   convertOpenCodeMessagesToTurns,
   snapToAtomicBoundary,
@@ -16,10 +17,7 @@ import {
   inferCacheWriteToReadRatio,
   OpenCodeSummarizer,
 } from "../src/provider-bridge.js";
-import {
-  CairnSessionManager,
-  formatInspection,
-} from "../src/session-manager.js";
+import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
 import { registerCairnTools } from "../src/tools.js";
 import { renderCairnSystemPartsFromSnapshot } from "../src/zone-render.js";

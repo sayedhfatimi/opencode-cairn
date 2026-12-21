@@ -1,6 +1,7 @@
 import { createCairnPlugin } from "./plugin.js";
 
 export { executeCairnCommand } from "./commands.js";
+export { formatInspection } from "./inspection-format.js";
 export {
   classifyOpenCodeSyntheticTurn,
   convertOpenCodeMessagesToTurns,
@@ -22,7 +23,6 @@ export {
 } from "./provider-bridge.js";
 export {
   CairnSessionManager,
-  formatInspection,
   type ParentSessionResolver,
   type SessionManagerOptions,
 } from "./session-manager.js";

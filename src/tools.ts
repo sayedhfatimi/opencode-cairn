@@ -10,10 +10,8 @@ import {
   type RestoreOptions,
   type SessionSnapshot,
 } from "@sayedhfatimi/cairn/core";
-import {
-  type CairnSessionManager,
-  formatInspection,
-} from "./session-manager.js";
+import { formatInspection } from "./inspection-format.js";
+import type { CairnSessionManager } from "./session-manager.js";
 
 const DEFAULT_RESTORE_MAX_CHARS = 24_000;
 const MODEL_PIN_HYGIENE_THRESHOLD = 3;
