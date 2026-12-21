@@ -2,9 +2,12 @@ import {
   CAIRN_SCHEMA_VERSION,
   type CanonicalEvent,
   ConcurrencyConflictError,
+  hasValidNudgeAnchor,
+  isNonNegativeInt,
   isValidStateSnapshot,
   KeyedMutex,
   type LoadEventsOptions,
+  readNonNegativeInt,
   type SessionId,
   type SessionStateSnapshot,
   type SessionStore,
@@ -126,42 +129,15 @@ export class OpenCodeStorageSessionStore implements SessionStore {
       return { ...INITIAL_CURSOR };
     }
     const record = raw as Partial<OpenCodeSessionCursor>;
-    const hasValidNudgeAnchor =
-      typeof record.nudgedTaskId === "string" &&
-      record.nudgedTaskId.trim().length > 0 &&
-      typeof record.nudgedMsgIndex === "number" &&
-      Number.isInteger(record.nudgedMsgIndex) &&
-      record.nudgedMsgIndex >= 0 &&
-      typeof record.nudgedMessage === "string" &&
-      record.nudgedMessage.trim().length > 0;
     return {
-      activeTaskStartIndex:
-        typeof record.activeTaskStartIndex === "number" &&
-        Number.isInteger(record.activeTaskStartIndex) &&
-        record.activeTaskStartIndex >= 0
-          ? record.activeTaskStartIndex
-          : 0,
-      syncedMessageCount:
-        typeof record.syncedMessageCount === "number" &&
-        Number.isInteger(record.syncedMessageCount) &&
-        record.syncedMessageCount >= 0
-          ? record.syncedMessageCount
-          : 0,
-      lastObservedMessageCount:
-        typeof record.lastObservedMessageCount === "number" &&
-        Number.isInteger(record.lastObservedMessageCount) &&
-        record.lastObservedMessageCount >= 0
-          ? record.lastObservedMessageCount
-          : 0,
-      nextTurnSeq:
-        typeof record.nextTurnSeq === "number" &&
-        Number.isInteger(record.nextTurnSeq) &&
-        record.nextTurnSeq >= 0
-          ? record.nextTurnSeq
-          : 0,
-      ...(typeof record.turnSeqFloor === "number" &&
-      Number.isInteger(record.turnSeqFloor) &&
-      record.turnSeqFloor >= 0
+      activeTaskStartIndex: readNonNegativeInt(record.activeTaskStartIndex, 0),
+      syncedMessageCount: readNonNegativeInt(record.syncedMessageCount, 0),
+      lastObservedMessageCount: readNonNegativeInt(
+        record.lastObservedMessageCount,
+        0,
+      ),
+      nextTurnSeq: readNonNegativeInt(record.nextTurnSeq, 0),
+      ...(isNonNegativeInt(record.turnSeqFloor)
         ? { turnSeqFloor: record.turnSeqFloor }
         : {}),
       ...(record.pendingBoundaryAdvance === true
@@ -173,7 +149,7 @@ export class OpenCodeStorageSessionStore implements SessionStore {
       ...(typeof record.lastModelId === "string"
         ? { lastModelId: record.lastModelId }
         : {}),
-      ...(hasValidNudgeAnchor
+      ...(hasValidNudgeAnchor(record)
         ? {
             nudgedTaskId: record.nudgedTaskId as string,
             nudgedMsgIndex: record.nudgedMsgIndex as number,

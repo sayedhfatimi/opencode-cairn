@@ -3,6 +3,7 @@ import type {
   BudgetConfig,
   ColdCacheMode,
   ControllerMode,
+  HarnessCursorBase,
 } from "@sayedhfatimi/cairn/core";
 
 export interface StorageLike {
@@ -51,13 +52,12 @@ export interface CairnPluginOptions {
   };
 }
 
-export interface OpenCodeSessionCursor {
-  /** Index in OpenCode's non-control message list where the current active task begins. */
-  readonly activeTaskStartIndex: number;
-  /** Total non-control OpenCode messages already ingested into cairn's canonical event log. */
-  readonly syncedMessageCount: number;
-  /** Last observed OpenCode message count (used by /cairn close to advance activeTaskStartIndex). */
-  readonly lastObservedMessageCount: number;
+/**
+ * OpenCode's persisted `cairn:cursor:<sessionID>` record: the core harness cursor fields
+ * (message indices into OpenCode's non-control message list, boundary/cold-cache flags,
+ * last model id and the Zone 4 nudge anchor) plus OpenCode's turn sequence counters.
+ */
+export interface OpenCodeSessionCursor extends HarnessCursorBase {
   /** Monotonic turn sequence counter so TurnIds never collide after OpenCode compaction or revert. */
   readonly nextTurnSeq?: number;
   /**
@@ -66,21 +66,6 @@ export interface OpenCodeSessionCursor {
    * so pre-compaction masks can never alias fresh post-compaction messages at reused indices.
    */
   readonly turnSeqFloor?: number;
-  /**
-   * Set true when /cairn close or /cairn abandon runs between LLM turns so the next
-   * context hook advances activeTaskStartIndex past the closing task's final assistant reply.
-   */
-  readonly pendingBoundaryAdvance?: boolean;
-  /** Set true by /cairn ack so the next prepareRequest passes acknowledgeColdCache: true. */
-  readonly acknowledgeNextColdCache?: boolean;
-  /** Last observed model ID (`provider/model`). */
-  readonly lastModelId?: string;
-  /** Active taskId for which a once-per-task Zone 4 pressure nudge was anchored. */
-  readonly nudgedTaskId?: string;
-  /** Absolute non-control OpenCode message index where the deterministic Zone 4 pressure nudge is anchored. */
-  readonly nudgedMsgIndex?: number;
-  /** Exact deterministic Zone 4 pressure nudge text re-applied at `nudgedMsgIndex` for KV-cache stability. */
-  readonly nudgedMessage?: string;
 }
 
 export const INITIAL_CURSOR: OpenCodeSessionCursor = {
