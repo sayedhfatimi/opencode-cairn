@@ -1,0 +1,237 @@
+[
+  {
+    "step": "restores",
+    "output": "Restored cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj into Zone 4 (restoreId=restore-mywpiww0-e-0zik0zj; Zones 1–3 prefix unchanged)."
+  },
+  {
+    "step": "context with legacy output from execute",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-4-0zik0zj] (verbatim, authoritative) Legacy pin.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task 1 done (ref: cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 2."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling execute"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-execute",
+              "name": "execute",
+              "input": {
+                "ref": "cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-execute",
+              "name": "execute",
+              "result": {
+                "type": "text",
+                "value": "Restored cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj (restoreId=restore-mywpiww0-e-0zik0zj) into Zone 4"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "context with legacy output from mcp/CAIRN_RESTORE",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-4-0zik0zj] (verbatim, authoritative) Legacy pin.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task 1 done (ref: cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 2."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling mcp/CAIRN_RESTORE"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-mcp/CAIRN_RESTORE",
+              "name": "mcp/CAIRN_RESTORE",
+              "input": {
+                "ref": "cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-mcp/CAIRN_RESTORE",
+              "name": "mcp/CAIRN_RESTORE",
+              "result": {
+                "type": "text",
+                "value": "Restored cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj (restoreId=restore-mywpiww0-e-0zik0zj) into Zone 4"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "context with legacy output from other_tool",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-4-0zik0zj] (verbatim, authoritative) Legacy pin.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task 1 done (ref: cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 2."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling other_tool"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-other_tool",
+              "name": "other_tool",
+              "input": {
+                "ref": "cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-other_tool",
+              "name": "other_tool",
+              "result": {
+                "type": "text",
+                "value": "Restored cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj (restoreId=restore-mywpiww0-e-0zik0zj) into Zone 4"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj]:\nTask 1.\n</cairn_working_context>"
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  }
+]

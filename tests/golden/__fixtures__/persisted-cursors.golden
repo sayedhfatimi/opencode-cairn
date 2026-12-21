@@ -1,0 +1,72 @@
+{
+  "v0.2 (no turn sequence, no nudge anchor)": {
+    "activeTaskStartIndex": 4,
+    "syncedMessageCount": 6,
+    "lastObservedMessageCount": 6,
+    "nextTurnSeq": 0,
+    "pendingBoundaryAdvance": true,
+    "lastModelId": "anthropic/claude-sonnet-4-5"
+  },
+  "v0.5 (turn sequence and floor, no nudge anchor)": {
+    "activeTaskStartIndex": 2,
+    "syncedMessageCount": 5,
+    "lastObservedMessageCount": 5,
+    "nextTurnSeq": 7,
+    "turnSeqFloor": 3,
+    "acknowledgeNextColdCache": true,
+    "lastModelId": "openai/gpt-5"
+  },
+  "v0.6 (complete nudge anchor)": {
+    "activeTaskStartIndex": 1,
+    "syncedMessageCount": 3,
+    "lastObservedMessageCount": 3,
+    "nextTurnSeq": 3,
+    "turnSeqFloor": 0,
+    "lastModelId": "google/gemini-2.5-flash",
+    "nudgedTaskId": "task-abc",
+    "nudgedMsgIndex": 2,
+    "nudgedMessage": "Context window management (autonomous mode): nudge."
+  },
+  "partial nudge anchor (dropped)": {
+    "activeTaskStartIndex": 0,
+    "syncedMessageCount": 1,
+    "lastObservedMessageCount": 1,
+    "nextTurnSeq": 0
+  },
+  "junk values": {
+    "activeTaskStartIndex": 0,
+    "syncedMessageCount": 0,
+    "lastObservedMessageCount": 0,
+    "nextTurnSeq": 0
+  },
+  "unknown keys only": {
+    "activeTaskStartIndex": 0,
+    "syncedMessageCount": 0,
+    "lastObservedMessageCount": 0,
+    "nextTurnSeq": 0
+  },
+  "array record": {
+    "activeTaskStartIndex": 0,
+    "syncedMessageCount": 0,
+    "lastObservedMessageCount": 0,
+    "nextTurnSeq": 0
+  },
+  "string record": {
+    "activeTaskStartIndex": 0,
+    "syncedMessageCount": 0,
+    "lastObservedMessageCount": 0,
+    "nextTurnSeq": 0
+  },
+  "null record": {
+    "activeTaskStartIndex": 0,
+    "syncedMessageCount": 0,
+    "lastObservedMessageCount": 0,
+    "nextTurnSeq": 0
+  },
+  "missing record": {
+    "activeTaskStartIndex": 0,
+    "syncedMessageCount": 0,
+    "lastObservedMessageCount": 0,
+    "nextTurnSeq": 0
+  }
+}

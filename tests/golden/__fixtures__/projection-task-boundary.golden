@@ -1,0 +1,71 @@
+{
+  "system": [
+    {
+      "type": "text",
+      "text": "OpenCode base system prompt"
+    },
+    {
+      "type": "text",
+      "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-4-0zik0zj] (verbatim, authoritative) Boundary pin.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed, MODEL] Evidence gathered (ref: cairn://oc-gold-boundary/task-mywpiww0-1-0zik0zj)",
+      "metadata": {
+        "cairnZone": 3
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Task boundary — previous task archived to Zone 3]"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Calling cairn_close_task"
+        },
+        {
+          "type": "tool-call",
+          "id": "call-y",
+          "name": "cairn_close_task",
+          "input": {
+            "stubLine": "Evidence gathered"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": [
+        {
+          "type": "tool-result",
+          "id": "call-y",
+          "name": "cairn_close_task",
+          "result": {
+            "type": "text",
+            "value": "Task completed"
+          }
+        }
+      ]
+    }
+  ],
+  "options": {},
+  "tools": [
+    "read",
+    "cairn_inspect",
+    "cairn_propose_pin",
+    "cairn_propose_lesson",
+    "cairn_propose_plan_update",
+    "cairn_restore",
+    "cairn_close_task",
+    "cairn_abandon_task",
+    "cairn_pin",
+    "cairn_unpin",
+    "cairn_supersede_pin"
+  ]
+}

@@ -1,0 +1,335 @@
+{
+  "tools": [
+    {
+      "keys": [
+        "name",
+        "description",
+        "options",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_inspect",
+      "description": "Inspect cairn Living Plan, Pins, Lessons, archived Task Stubs (ArchiveRefs), pending proposals, and Zone 4 working-window / warm-vs-cold cache telemetry. Read-only; writes no project files (safe in plan mode).",
+      "options": {
+        "codemode": {
+          "idempotent": true
+        }
+      },
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_propose_pin",
+      "description": "Propose a durable Pin (settled decision, contract, or invariant) for /cairn approve. Modifies session context only; writes no project files (safe in plan mode).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Concise settled decision, contract, or invariant."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "verbatim",
+              "distilled"
+            ],
+            "description": "verbatim or distilled (default distilled)."
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_propose_lesson",
+      "description": "Propose a durable cross-task Lesson for /cairn approve. Modifies session context only; writes no project files (safe in plan mode).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Durable engineering lesson."
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_propose_plan_update",
+      "description": "Propose a Zone 2 Living Plan update for /cairn approve. Modifies session context only; writes no project files (safe in plan mode).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Proposed full Living Plan markdown."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Short reason for the update."
+          }
+        },
+        "required": [
+          "content",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "options",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_restore",
+      "description": "Read-only lookup of archived content by ArchiveRef (cairn://<session>/<task>[/<turn>[/<toolCall>]]). ALWAYS pass `query` (e.g. 'term1|term2') or `includeToolOutputs: false` when searching archived tasks for specific values, IDs, or log lines instead of dumping large archives verbatim. Writes no project files (safe in plan mode).",
+      "options": {
+        "codemode": {
+          "idempotent": true
+        }
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "archiveRef": {
+            "type": "string",
+            "description": "ArchiveRef URI (e.g. cairn://<session>/<task>)."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive filter (substring or `|`-separated OR terms) returning only matching lines + context."
+          },
+          "contextLines": {
+            "type": "number",
+            "description": "Context lines around each query match (default 2)."
+          },
+          "includeToolOutputs": {
+            "type": "boolean",
+            "description": "Include raw tool outputs (default true; set false for compact prompts/replies)."
+          },
+          "maxChars": {
+            "type": "number",
+            "description": "Max characters to return (default 24000; prefer `query` over raising maxChars)."
+          }
+        },
+        "required": [
+          "archiveRef"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_close_task",
+      "description": "Close and archive a completed task or sub-phase with a concise one-line stub, promoting any active in-place Pins to Zone 3 and pruning Zone 4 working context losslessly (restorable via cairn_restore). Safe mid-turn during long single-prompt investigations or subagents — you stay in the same turn with a clean window. Requires controllerMode 'reversible' or 'autonomous'. Writes no project files.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "stubLine": {
+            "type": "string",
+            "description": "Concise one-line summary of the completed task (decisions, files, key outcomes)."
+          }
+        },
+        "required": [
+          "stubLine"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_abandon_task",
+      "description": "Abandon the current dead-end task with a concise one-line stub, archiving its transcript losslessly and resetting Zone 4. Requires controllerMode 'reversible' or 'autonomous'. Writes no project files.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "stubLine": {
+            "type": "string",
+            "description": "Concise one-line summary of why the task was abandoned."
+          }
+        },
+        "required": [
+          "stubLine"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_pin",
+      "description": "Create an in-place [MODEL] Pin (settled finding, contract, or invariant) that stays in Zone 4 with zero prefix invalidation and promotes to Zone 3 on cairn_close_task. For rolling status or progress updates, prefer cairn_supersede_pin(oldPinId, ...) instead of stacking duplicate pins. Requires controllerMode 'autonomous'. Cannot mutate human Pins. Writes no project files.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Concise settled decision, contract, or key finding."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "verbatim",
+              "distilled"
+            ],
+            "description": "verbatim or distilled (default distilled)."
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_unpin",
+      "description": "Unpin an existing [MODEL] Pin by pinId. Strictly cannot unpin human-authored Pins. Requires controllerMode 'autonomous'. Writes no project files.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "pinId": {
+            "type": "string",
+            "description": "ID of the [MODEL] Pin to unpin."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Short reason for unpinning."
+          }
+        },
+        "required": [
+          "pinId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "keys": [
+        "name",
+        "description",
+        "input",
+        "execute"
+      ],
+      "name": "cairn_supersede_pin",
+      "description": "Replace an existing [MODEL] Pin with updated content. Strictly cannot supersede human-authored Pins. Requires controllerMode 'autonomous'. Writes no project files.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "oldPinId": {
+            "type": "string",
+            "description": "ID of the [MODEL] Pin to supersede."
+          },
+          "content": {
+            "type": "string",
+            "description": "Updated Pin content."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "verbatim",
+              "distilled"
+            ],
+            "description": "verbatim or distilled (default distilled)."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Short reason for superseding."
+          }
+        },
+        "required": [
+          "oldPinId",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "command": {
+    "keys": [
+      "name",
+      "description",
+      "execute"
+    ],
+    "name": "cairn",
+    "description": "Manage cairn 4-zone context pruning (/cairn help|inspect|plan|pin|unpin|lesson|close|abandon|restore|approve|reject|mask|mode|controller|cold-cache|ack|reset)"
+  },
+  "tiers": {
+    "REVERSIBLE_CAIRN_TOOLS": [
+      "cairn_close_task",
+      "cairn_abandon_task"
+    ],
+    "AUTONOMOUS_ONLY_CAIRN_TOOLS": [
+      "cairn_pin",
+      "cairn_unpin",
+      "cairn_supersede_pin"
+    ],
+    "ALL_CONTROLLER_CAIRN_TOOLS": [
+      "cairn_close_task",
+      "cairn_abandon_task",
+      "cairn_pin",
+      "cairn_unpin",
+      "cairn_supersede_pin"
+    ],
+    "human": [],
+    "reversible": [
+      "cairn_close_task",
+      "cairn_abandon_task"
+    ],
+    "autonomous": [
+      "cairn_close_task",
+      "cairn_abandon_task",
+      "cairn_pin",
+      "cairn_unpin",
+      "cairn_supersede_pin"
+    ]
+  }
+}

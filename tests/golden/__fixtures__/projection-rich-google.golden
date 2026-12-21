@@ -1,0 +1,41 @@
+{
+  "system": [
+    {
+      "type": "text",
+      "text": "OpenCode base system prompt"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "<cairn_working_context>\n[PROVISIONAL — UNAPPROVED] (prop-mywpiww0-y-0zik0zj, pin): Use exponential backoff.\n[RESTORED ARCHIVE cairn://oc-gold-google/task-mywpiww0-1-0zik0zj]:\nTask 1: design the webhook handler.\n---\nCalling read\ntool_use:read:call-1:{\"path\":\"src/webhooks.ts\"}\ntool_result:call-1:export function handle(req) {\n  return verify(req);\n}\n---\nWebhook design: verify HMAC, then enqueue.\n[ACTIVE PIN (in-place, pin-mywpiww0-12-0zik0zj, verbatim)]: Backoff caps at 30 seconds.\n[ACTIVE PIN (in-place, pin-mywpiww0-14-0zik0zj, distilled, MODEL)]: Jitter is +/- 20 percent.\n</cairn_working_context>"
+        },
+        {
+          "type": "text",
+          "text": "<cairn_session_context>\n\n## Living Plan (rev 1)\nShip the checkout service.\n- Keep webhooks idempotent.\n\n## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-8-0zik0zj] (verbatim, authoritative) Webhooks verify HMAC-SHA256 before parsing.\n- [pin-mywpiww0-a-0zik0zj] (verbatim, authoritative, MODEL) Retry budget is 3 attempts.\n### Lessons Learned\n- [lesson-mywpiww0-c-0zik0zj] Always verify signatures before parsing JSON.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task 1: webhook design settled (ref: cairn://oc-gold-google/task-mywpiww0-1-0zik0zj)\n- [abandoned, MODEL] Task 2: synchronous retry loop blocks the worker (ref: cairn://oc-gold-google/task-mywpiww0-k-0zik0zj)\n\n</cairn_session_context>"
+        },
+        {
+          "type": "text",
+          "text": "Task 3: implement exponential backoff."
+        }
+      ]
+    }
+  ],
+  "options": {},
+  "tools": [
+    "read",
+    "cairn_inspect",
+    "cairn_propose_pin",
+    "cairn_propose_lesson",
+    "cairn_propose_plan_update",
+    "cairn_restore",
+    "cairn_close_task",
+    "cairn_abandon_task",
+    "cairn_pin",
+    "cairn_unpin",
+    "cairn_supersede_pin"
+  ]
+}

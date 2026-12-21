@@ -1,0 +1,144 @@
+[
+  {
+    "step": "context before close",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_session_context>\n\n## Living Plan (rev 1)\nLeading-message plan.\n\n</cairn_session_context>"
+            },
+            {
+              "type": "text",
+              "text": "Investigate the flaky test."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling bash"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-a",
+              "name": "bash",
+              "input": {
+                "command": "bun test"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-a",
+              "name": "bash",
+              "result": {
+                "type": "text",
+                "value": "flaky: timing"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "cairn_close_task",
+    "output": "Task completed (stub-mywpiww0-a-0zik0zj, ref: cairn://oc-gold-leading/task-mywpiww0-1-0zik0zj, promoted 0 pin(s), pruned 3 message(s)). Active task is now task-mywpiww0-b-0zik0zj."
+  },
+  {
+    "step": "context after mid-turn close",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_session_context>\n\n## Living Plan (rev 1)\nLeading-message plan.\n\n## Consolidated Survivors (cairn)\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed, MODEL] Flaky test traced to timing (ref: cairn://oc-gold-leading/task-mywpiww0-1-0zik0zj)\n\n</cairn_session_context>"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling cairn_close_task"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-b",
+              "name": "cairn_close_task",
+              "input": {
+                "stubLine": "Flaky test traced to timing"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-b",
+              "name": "cairn_close_task",
+              "result": {
+                "type": "text",
+                "value": "Task completed"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  }
+]

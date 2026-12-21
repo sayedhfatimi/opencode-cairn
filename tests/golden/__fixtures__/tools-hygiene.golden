@@ -1,0 +1,6 @@
+[
+  {
+    "step": "cairn_close_task with 14 [MODEL] pins",
+    "output": "Task completed (stub-mywpiww0-1r-0zik0zj, ref: cairn://oc-gold-hygiene/task-mywpiww0-s-0zik0zj, promoted 12 pin(s), pruned 8 message(s)). Active task is now task-mywpiww0-1s-0zik0zj.\nActive [MODEL] pins (12):\n  - pin-mywpiww0-a-0zik0zj: Retry budget is 3 attempts.\n  - pin-mywpiww0-14-0zik0zj: Jitter is +/- 20 percent.\n  - pin-mywpiww0-16-0zik0zj: Rolling status 0\n  - pin-mywpiww0-18-0zik0zj: Rolling status 1\n  - pin-mywpiww0-1a-0zik0zj: Rolling status 2\n  - pin-mywpiww0-1c-0zik0zj: Rolling status 3\n  - pin-mywpiww0-1e-0zik0zj: Rolling status 4\n  - pin-mywpiww0-1g-0zik0zj: Rolling status 5\n  - pin-mywpiww0-1i-0zik0zj: Rolling status 6\n  - pin-mywpiww0-1k-0zik0zj: Rolling status 7\n  ... and 2 more (run cairn_inspect for full list)\nTip: update rolling status/progress pins with cairn_supersede_pin(oldPinId, ...) or remove obsolete ones with cairn_unpin(pinId) instead of stacking duplicates."
+  }
+]

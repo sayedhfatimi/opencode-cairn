@@ -1,0 +1,98 @@
+[
+  {
+    "step": "/cairn mask",
+    "output": "Stage-1 masking complete: 1 tool output(s) masked (~3723 tokens reclaimed)."
+  },
+  {
+    "step": "context after mask",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Read files."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "id": "call-m1",
+              "name": "read",
+              "input": {}
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-m1",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "[Masked tool output (3750 tok) — restore via cairn://oc-gold-mask/task-mywpiww0-1-0zik0zj/oc-t2-m1/call-m1]"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Next."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "ok"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[ACTIVE PIN (in-place, pin-mywpiww0-4-0zik0zj, verbatim)]: Mask pin.\n</cairn_working_context>"
+            },
+            {
+              "type": "text",
+              "text": "Again."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  }
+]

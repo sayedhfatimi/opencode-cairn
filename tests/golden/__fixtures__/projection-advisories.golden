@@ -1,0 +1,55 @@
+{
+  "system": [
+    {
+      "type": "text",
+      "text": "OpenCode base system prompt"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "First prompt."
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "First reply."
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "<cairn_working_context>\n[ACTIVE PIN (in-place, pin-mywpiww0-4-0zik0zj, verbatim)]: Advisory pin one.\n[cairn advisory]: Cold-cache resume detected (idle 360000ms > cacheTTL 300000ms) with 30 tokens of active working material. Consider closing or compacting the task before continuing.\n[cairn advisory]: Active pins (16 tokens across 1 pins) exceed pinsSoftCap (1). Consider running consolidatePins.\n</cairn_working_context>"
+        },
+        {
+          "type": "text",
+          "text": "Second prompt after idle."
+        }
+      ]
+    }
+  ],
+  "options": {},
+  "tools": [
+    "read",
+    "cairn_inspect",
+    "cairn_propose_pin",
+    "cairn_propose_lesson",
+    "cairn_propose_plan_update",
+    "cairn_restore",
+    "cairn_close_task",
+    "cairn_abandon_task",
+    "cairn_pin",
+    "cairn_unpin",
+    "cairn_supersede_pin"
+  ]
+}

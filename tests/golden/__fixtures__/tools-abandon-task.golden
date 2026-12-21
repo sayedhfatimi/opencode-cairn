@@ -1,0 +1,112 @@
+[
+  {
+    "step": "cairn_abandon_task",
+    "output": "Task abandoned (stub-mywpiww0-7-0zik0zj, ref: cairn://oc-gold-abandon/task-mywpiww0-1-0zik0zj, promoted 0 pin(s), pruned 3 message(s)). Active task is now task-mywpiww0-8-0zik0zj."
+  },
+  {
+    "step": "cursor",
+    "output": {
+      "activeTaskStartIndex": 3,
+      "syncedMessageCount": 3,
+      "lastObservedMessageCount": 3,
+      "nextTurnSeq": 2,
+      "pendingBoundaryAdvance": false
+    }
+  },
+  {
+    "step": "inspect",
+    "output": "cairn session: oc-gold-abandon (events=6, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-8-0zik0zj (0 archived turns, Zone 4 pruned prefix=3 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000, nudge 36000) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 0 in-place (Zone 4)\nLessons: 0 | Task Stubs: 1 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nArchived Task Stubs:\n  - [abandoned, MODEL] Approach A is a dead end (cairn://oc-gold-abandon/task-mywpiww0-1-0zik0zj)"
+  },
+  {
+    "step": "next context",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [abandoned, MODEL] Approach A is a dead end (ref: cairn://oc-gold-abandon/task-mywpiww0-1-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "[Task boundary — previous task archived to Zone 3]"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling cairn_abandon_task"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-ab2",
+              "name": "cairn_abandon_task",
+              "input": {
+                "stubLine": "Approach A is a dead end"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-ab2",
+              "name": "cairn_abandon_task",
+              "result": {
+                "type": "text",
+                "value": "Task abandoned (stub-mywpiww0-7-0zik0zj, ref: cairn://oc-gold-abandon/task-mywpiww0-1-0zik0zj, promoted 0 pin(s), pruned 3 message(s)). Active task is now task-mywpiww0-8-0zik0zj."
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Switching to approach B."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Go with B."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  }
+]

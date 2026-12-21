@@ -1,0 +1,24 @@
+{
+  "human": [
+    "read",
+    "cairn_inspect",
+    "cairn_pin_extra"
+  ],
+  "reversible": [
+    "read",
+    "cairn_inspect",
+    "cairn_close_task",
+    "mcp:cairn_abandon_task",
+    "cairn_pin_extra"
+  ],
+  "autonomous": [
+    "read",
+    "cairn_inspect",
+    "cairn_close_task",
+    "mcp:cairn_abandon_task",
+    "ns.cairn_pin",
+    "x/cairn_unpin",
+    "cairn_supersede_pin",
+    "cairn_pin_extra"
+  ]
+}

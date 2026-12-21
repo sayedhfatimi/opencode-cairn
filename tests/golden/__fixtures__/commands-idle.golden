@@ -1,0 +1,126 @@
+[
+  {
+    "step": "/cairn help",
+    "output": "cairn commands (/cairn <subcommand>):\n  /cairn inspect                     Show active task, Living Plan, Pins, Lessons, Stubs, and prefix FP\n  /cairn plan <text>                 Set or update the Zone 2 Living Plan\n  /cairn pin <text>                  Pin a settled decision (stays in-place in Zone 4; promotes on close)\n  /cairn unpin <pinId>               Remove an active Pin\n  /cairn lesson <text>               Add a durable Lesson (subject to token cap)\n  /cairn close <stub summary>        Zero-summarization task-boundary prune (resets Zone 4, promotes Pins)\n  /cairn abandon <stub summary>      Abandon current task and reset Zone 4\n  /cairn restore <cairn://...>       Restore an archived task/turn/tool output into Zone 4\n  /cairn approve <proposalId>        Approve a pending model proposal\n  /cairn reject <proposalId>         Reject a pending model proposal\n  /cairn mask                        Run Stage-1 deterministic batch masking on older tool outputs\n  /cairn mode <strict|provisional>   Set epistemic approval mode\n  /cairn controller <human|reversible|autonomous> Set controller authority mode\n  /cairn cold-cache <advisory|confirm> Set cold-cache resume guardrail mode\n  /cairn ack                         Acknowledge a cold-cache confirmation guardrail\n  /cairn reset                       Clear cairn state for this OpenCode session"
+  },
+  {
+    "step": "/cairn ",
+    "output": "cairn session: inactive (no Living Plan, Pins, Lessons, or Tasks recorded yet; run /cairn plan <text> or /cairn pin <text> to start).\n\nRun \"/cairn help\" for all subcommands."
+  },
+  {
+    "step": "/cairn    ",
+    "output": "cairn session: inactive (no Living Plan, Pins, Lessons, or Tasks recorded yet; run /cairn plan <text> or /cairn pin <text> to start).\n\nRun \"/cairn help\" for all subcommands."
+  },
+  {
+    "step": "/cairn inspect",
+    "output": "cairn session: inactive (no Living Plan, Pins, Lessons, or Tasks recorded yet; run /cairn plan <text> or /cairn pin <text> to start)."
+  },
+  {
+    "step": "/cairn status",
+    "output": "cairn session: inactive (no Living Plan, Pins, Lessons, or Tasks recorded yet; run /cairn plan <text> or /cairn pin <text> to start)."
+  },
+  {
+    "step": "/cairn plan",
+    "output": "Usage: /cairn plan <living plan text>"
+  },
+  {
+    "step": "/cairn pin",
+    "output": "Usage: /cairn pin <settled decision text>"
+  },
+  {
+    "step": "/cairn unpin",
+    "output": "Usage: /cairn unpin <pinId>"
+  },
+  {
+    "step": "/cairn lesson",
+    "output": "Usage: /cairn lesson <lesson text>"
+  },
+  {
+    "step": "/cairn close",
+    "output": "Usage: /cairn close <one-line task stub summary>"
+  },
+  {
+    "step": "/cairn abandon",
+    "output": "Usage: /cairn abandon <one-line task stub summary>"
+  },
+  {
+    "step": "/cairn restore",
+    "output": "Usage: /cairn restore <cairn://session/task[/turn[/toolCall]]>"
+  },
+  {
+    "step": "/cairn approve",
+    "output": "Usage: /cairn approve <proposalId>"
+  },
+  {
+    "step": "/cairn reject",
+    "output": "Usage: /cairn reject <proposalId>"
+  },
+  {
+    "step": "/cairn mode",
+    "output": "Usage: /cairn mode <strict|provisional>"
+  },
+  {
+    "step": "/cairn mode maybe",
+    "output": "Usage: /cairn mode <strict|provisional>"
+  },
+  {
+    "step": "/cairn controller",
+    "output": "Usage: /cairn controller <human|reversible|autonomous>"
+  },
+  {
+    "step": "/cairn controller robot",
+    "output": "Usage: /cairn controller <human|reversible|autonomous>"
+  },
+  {
+    "step": "/cairn cold-cache",
+    "output": "Usage: /cairn cold-cache <advisory|confirm>"
+  },
+  {
+    "step": "/cairn cold-cache warm",
+    "output": "Usage: /cairn cold-cache <advisory|confirm>"
+  },
+  {
+    "step": "/cairn unpin pin-x",
+    "output": "No active cairn session to unpin from."
+  },
+  {
+    "step": "/cairn approve prop-x",
+    "output": "No active cairn session with pending proposals."
+  },
+  {
+    "step": "/cairn reject prop-x",
+    "output": "No active cairn session with pending proposals."
+  },
+  {
+    "step": "/cairn mask",
+    "output": "Stage-1 masking skipped: cairn is not active for this session yet."
+  },
+  {
+    "step": "/cairn ack",
+    "output": "No active cairn session to acknowledge."
+  },
+  {
+    "step": "/cairn restore cairn://oc-gold-cmd-idle/task-1",
+    "output": "No active cairn session to restore from."
+  },
+  {
+    "step": "/cairn restore not-a-ref",
+    "output": "[cairn error] Malformed ArchiveRef (must start with \"cairn://\"): \"not-a-ref\"."
+  },
+  {
+    "step": "/cairn HELP",
+    "output": "cairn commands (/cairn <subcommand>):\n  /cairn inspect                     Show active task, Living Plan, Pins, Lessons, Stubs, and prefix FP\n  /cairn plan <text>                 Set or update the Zone 2 Living Plan\n  /cairn pin <text>                  Pin a settled decision (stays in-place in Zone 4; promotes on close)\n  /cairn unpin <pinId>               Remove an active Pin\n  /cairn lesson <text>               Add a durable Lesson (subject to token cap)\n  /cairn close <stub summary>        Zero-summarization task-boundary prune (resets Zone 4, promotes Pins)\n  /cairn abandon <stub summary>      Abandon current task and reset Zone 4\n  /cairn restore <cairn://...>       Restore an archived task/turn/tool output into Zone 4\n  /cairn approve <proposalId>        Approve a pending model proposal\n  /cairn reject <proposalId>         Reject a pending model proposal\n  /cairn mask                        Run Stage-1 deterministic batch masking on older tool outputs\n  /cairn mode <strict|provisional>   Set epistemic approval mode\n  /cairn controller <human|reversible|autonomous> Set controller authority mode\n  /cairn cold-cache <advisory|confirm> Set cold-cache resume guardrail mode\n  /cairn ack                         Acknowledge a cold-cache confirmation guardrail\n  /cairn reset                       Clear cairn state for this OpenCode session"
+  },
+  {
+    "step": "/cairn frobnicate now",
+    "output": "Unknown /cairn subcommand \"frobnicate\".\n\ncairn commands (/cairn <subcommand>):\n  /cairn inspect                     Show active task, Living Plan, Pins, Lessons, Stubs, and prefix FP\n  /cairn plan <text>                 Set or update the Zone 2 Living Plan\n  /cairn pin <text>                  Pin a settled decision (stays in-place in Zone 4; promotes on close)\n  /cairn unpin <pinId>               Remove an active Pin\n  /cairn lesson <text>               Add a durable Lesson (subject to token cap)\n  /cairn close <stub summary>        Zero-summarization task-boundary prune (resets Zone 4, promotes Pins)\n  /cairn abandon <stub summary>      Abandon current task and reset Zone 4\n  /cairn restore <cairn://...>       Restore an archived task/turn/tool output into Zone 4\n  /cairn approve <proposalId>        Approve a pending model proposal\n  /cairn reject <proposalId>         Reject a pending model proposal\n  /cairn mask                        Run Stage-1 deterministic batch masking on older tool outputs\n  /cairn mode <strict|provisional>   Set epistemic approval mode\n  /cairn controller <human|reversible|autonomous> Set controller authority mode\n  /cairn cold-cache <advisory|confirm> Set cold-cache resume guardrail mode\n  /cairn ack                         Acknowledge a cold-cache confirmation guardrail\n  /cairn reset                       Clear cairn state for this OpenCode session"
+  },
+  {
+    "step": "/cairn reset",
+    "output": "cairn state cleared for this session."
+  },
+  {
+    "step": "storage keys after idle commands",
+    "output": []
+  }
+]

@@ -1,0 +1,145 @@
+[
+  {
+    "step": "renderCairnSystemParts",
+    "output": [
+      {
+        "type": "text",
+        "text": "## Living Plan (rev 1)\nDirect plan.",
+        "metadata": {
+          "cairnZone": 2
+        }
+      },
+      {
+        "type": "text",
+        "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-5-0zik0zj] (verbatim, authoritative) Direct human pin.\n- [pin-mywpiww0-7-0zik0zj] (distilled, authoritative, MODEL) Direct model pin.\n### Lessons Learned\n- [lesson-mywpiww0-9-0zik0zj] Direct lesson.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Direct stub (ref: cairn://oc-gold-direct/task-mywpiww0-1-0zik0zj)",
+        "metadata": {
+          "cairnZone": 3
+        }
+      }
+    ]
+  },
+  {
+    "step": "projectInheritedParentContext system",
+    "output": {
+      "applied": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are OpenCode."
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1) (inherited read-only from parent session oc-gold-direct)\nDirect plan.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn) (inherited read-only from parent session oc-gold-direct)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-5-0zik0zj] (verbatim, authoritative) Direct human pin.\n- [pin-mywpiww0-7-0zik0zj] (distilled, authoritative, MODEL) Direct model pin.\n### Lessons Learned\n- [lesson-mywpiww0-9-0zik0zj] Direct lesson.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Direct stub (ref: cairn://oc-gold-direct/task-mywpiww0-1-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Child prompt."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "step": "projectInheritedParentContext leading-message",
+    "output": {
+      "applied": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are OpenCode."
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_session_context>\n\n## Living Plan (rev 1) (inherited read-only from parent session oc-gold-direct)\nDirect plan.\n\n## Consolidated Survivors (cairn) (inherited read-only from parent session oc-gold-direct)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-5-0zik0zj] (verbatim, authoritative) Direct human pin.\n- [pin-mywpiww0-7-0zik0zj] (distilled, authoritative, MODEL) Direct model pin.\n### Lessons Learned\n- [lesson-mywpiww0-9-0zik0zj] Direct lesson.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Direct stub (ref: cairn://oc-gold-direct/task-mywpiww0-1-0zik0zj)\n\n</cairn_session_context>"
+            },
+            {
+              "type": "text",
+              "text": "Child prompt."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "step": "projectInheritedParentContext auto",
+    "output": {
+      "applied": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are OpenCode."
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1) (inherited read-only from parent session oc-gold-direct)\nDirect plan.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn) (inherited read-only from parent session oc-gold-direct)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-5-0zik0zj] (verbatim, authoritative) Direct human pin.\n- [pin-mywpiww0-7-0zik0zj] (distilled, authoritative, MODEL) Direct model pin.\n### Lessons Learned\n- [lesson-mywpiww0-9-0zik0zj] Direct lesson.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Direct stub (ref: cairn://oc-gold-direct/task-mywpiww0-1-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Child prompt."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "step": "projectInheritedParentContext with an empty parent",
+    "output": {
+      "applied": false,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are OpenCode."
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 3: implement exponential backoff."
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

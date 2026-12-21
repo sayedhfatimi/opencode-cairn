@@ -1,0 +1,146 @@
+[
+  {
+    "step": "cairn_inspect {}",
+    "output": "cairn session: inactive (no Living Plan, Pins, Lessons, or Tasks recorded yet; run /cairn plan <text> or /cairn pin <text> to start)."
+  },
+  {
+    "step": "cairn_propose_pin {\"content\":\"   \"}",
+    "output": "Error: Pin content must be a non-empty string."
+  },
+  {
+    "step": "cairn_propose_pin {\"content\":\" Use idempotency keys. \",\"kind\":\"bogus\"}",
+    "output": "Proposed Pin (prop-mywpiww0-4-0zik0zj, status=pending). Ask the user to run \"/cairn approve prop-mywpiww0-4-0zik0zj\" to promote it."
+  },
+  {
+    "step": "cairn_propose_lesson {\"content\":\"\"}",
+    "output": "Error: Lesson content must be a non-empty string."
+  },
+  {
+    "step": "cairn_propose_lesson {\"content\":\"Lesson via tool.\"}",
+    "output": "Proposed Lesson (prop-mywpiww0-6-0zik0zj, status=pending). Ask the user to run \"/cairn approve prop-mywpiww0-6-0zik0zj\" to accept it."
+  },
+  {
+    "step": "cairn_propose_plan_update {\"content\":\"Plan v2\"}",
+    "output": "Error: Plan update content and reason must both be non-empty strings."
+  },
+  {
+    "step": "cairn_propose_plan_update {\"content\":\"Plan v2\",\"reason\":\"scope grew\"}",
+    "output": "Proposed Living Plan update (prop-mywpiww0-8-0zik0zj, status=pending). Ask the user to run \"/cairn approve prop-mywpiww0-8-0zik0zj\" to promote it."
+  },
+  {
+    "step": "cairn_restore {}",
+    "output": "Error: archiveRef must be a non-empty cairn:// URI. Tip: pass { archiveRef, query: 'term1|term2' } for compact surgical lookup."
+  },
+  {
+    "step": "cairn_restore {\"archiveRef\":\"not-a-ref\"}",
+    "output": "Error: Malformed ArchiveRef (must start with \"cairn://\"): \"not-a-ref\"."
+  },
+  {
+    "step": "cairn_restore {\"archiveRef\":\"cairn://other-session/task-1\"}",
+    "output": "Error: ArchiveRef \"cairn://other-session/task-1\" does not belong to session \"oc-gold-tools\" or any active ancestor session."
+  },
+  {
+    "step": "cairn_close_task {\"stubLine\":\"\"}",
+    "output": "Error: stubLine must be a non-empty string."
+  },
+  {
+    "step": "cairn_abandon_task {\"stubLine\":\" \"}",
+    "output": "Error: stubLine must be a non-empty string."
+  },
+  {
+    "step": "cairn_pin {\"content\":\"\"}",
+    "output": "Error: Pin content must be a non-empty string."
+  },
+  {
+    "step": "cairn_unpin {\"pinId\":\"\"}",
+    "output": "Error: pinId must be a non-empty string."
+  },
+  {
+    "step": "cairn_unpin {\"pinId\":\"pin-missing\"}",
+    "output": "Error: Cannot unpin unknown pin \"pin-missing\"."
+  },
+  {
+    "step": "cairn_supersede_pin {\"oldPinId\":\"\",\"content\":\"x\"}",
+    "output": "Error: oldPinId and content must both be non-empty strings."
+  },
+  {
+    "step": "cairn_supersede_pin {\"oldPinId\":\"pin-missing\",\"content\":\"x\"}",
+    "output": "Error: Cannot supersede unknown pin \"pin-missing\"."
+  },
+  {
+    "step": "cairn_pin {\"content\":\"Model pin one.\"}",
+    "output": "Pinned pin-mywpiww0-h-0zik0zj [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task)."
+  },
+  {
+    "step": "cairn_pin {\"content\":\"Model pin two.\",\"kind\":\"verbatim\"}",
+    "output": "Pinned pin-mywpiww0-j-0zik0zj [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task)."
+  },
+  {
+    "step": "cairn_pin {\"content\":\"Model pin three with a long body with a long body with a long body with a long body with a long body with a long body with a long body with a long body \"}",
+    "output": "Pinned pin-mywpiww0-l-0zik0zj [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task).\nActive [MODEL] pins (3):\n  - pin-mywpiww0-h-0zik0zj: Model pin one.\n  - pin-mywpiww0-j-0zik0zj: Model pin two.\n  - pin-mywpiww0-l-0zik0zj: Model pin three with a long body with a long body with a long body with ...\nTip: update rolling status/progress pins with cairn_supersede_pin(oldPinId, ...) or remove obsolete ones with cairn_unpin(pinId) instead of stacking duplicates."
+  },
+  {
+    "step": "cairn_inspect (active)",
+    "output": "cairn session: oc-gold-tools (events=11, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (2 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~29 working tok (compaction threshold 48000, nudge 36000) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 3 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 3\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: anthropic/claude-sonnet-5-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-h-0zik0zj [MODEL]: Model pin one.\n  - pin-mywpiww0-j-0zik0zj [MODEL]: Model pin two.\n  - pin-mywpiww0-l-0zik0zj [MODEL]: Model pin three with a long body with a long body with a long body with a long body with a long body with a long body with a long body with a long body\nPending Proposals (use /cairn approve <id> or /cairn reject <id>):\n  - prop-mywpiww0-4-0zik0zj (pin): Use idempotency keys.\n  - prop-mywpiww0-6-0zik0zj (lesson): Lesson via tool.\n  - prop-mywpiww0-8-0zik0zj (plan): Plan v2"
+  },
+  {
+    "step": "cairn_supersede_pin {\"oldPinId\":\"pin-mywpiww0-h-0zik0zj\",\"content\":\"Model pin one, revised.\",\"reason\":\"revised\"}",
+    "output": "Superseded [MODEL] Pin pin-mywpiww0-h-0zik0zj with pin-mywpiww0-n-0zik0zj [MODEL]."
+  },
+  {
+    "step": "cairn_unpin {\"pinId\":\"pin-mywpiww0-j-0zik0zj\"}",
+    "output": "Unpinned [MODEL] Pin pin-mywpiww0-j-0zik0zj."
+  },
+  {
+    "step": "cairn_unpin {\"pinId\":\"pin-mywpiww0-q-0zik0zj\"}",
+    "output": "Error: Autonomous actor cannot unpin human-authored pin \"pin-mywpiww0-q-0zik0zj\". Human action is required."
+  },
+  {
+    "step": "cairn_supersede_pin {\"oldPinId\":\"pin-mywpiww0-q-0zik0zj\",\"content\":\"Tamper\"}",
+    "output": "Error: Autonomous actor cannot supersede human-authored pin \"pin-mywpiww0-q-0zik0zj\". Use cairn_propose_pin to suggest an update."
+  },
+  {
+    "step": "cairn_close_task {\"stubLine\":\"Exploration done\"}",
+    "output": "Task completed (stub-mywpiww0-w-0zik0zj, ref: cairn://oc-gold-tools/task-mywpiww0-1-0zik0zj, promoted 3 pin(s), pruned 3 message(s)). Active task is now task-mywpiww0-x-0zik0zj."
+  },
+  {
+    "step": "cairn_restore {\"archiveRef\":\" cairn://oc-gold-tools/task-mywpiww0-1-0zik0zj \"}",
+    "output": "Restored cairn://oc-gold-tools/task-mywpiww0-1-0zik0zj (read-only):\nExplore the repo.\n---\nCalling glob\ntool_use:glob:call-t1:{\"pattern\":\"**/*.ts\"}\ntool_result:call-t1:src/a.ts\nsrc/b.ts"
+  },
+  {
+    "step": "cairn_restore {\"archiveRef\":\"cairn://oc-gold-tools/task-mywpiww0-1-0zik0zj\",\"query\":\"src/b|missing\",\"contextLines\":0,\"includeToolOutputs\":true,\"maxChars\":500}",
+    "output": "Restored cairn://oc-gold-tools/task-mywpiww0-1-0zik0zj (read-only):\n[Filtered cairn://oc-gold-tools/task-mywpiww0-1-0zik0zj by query=\"src/b|missing\" — 1/2 matching section(s)]\n[oc-t2-m1 (tool_exchange)]\nL4: src/b.ts"
+  },
+  {
+    "step": "cairn_restore {\"archiveRef\":\"cairn://oc-gold-tools/task-mywpiww0-1-0zik0zj\",\"includeToolOutputs\":false,\"maxChars\":-1}",
+    "output": "Restored cairn://oc-gold-tools/task-mywpiww0-1-0zik0zj (read-only):\nExplore the repo.\n---\nCalling glob\ntool_use:glob:call-t1:{\"pattern\":\"**/*.ts\"}\ntool_result:call-t1:[tool output omitted (17 chars; pass includeToolOutputs: true or query to inspect)]"
+  },
+  {
+    "step": "cairn_pin {\"content\":\"Blocked in reversible.\"}",
+    "output": "Error: cairn_pin requires controllerMode \"autonomous\" (current: \"reversible\"). Enable with \"/cairn controller autonomous\" or use cairn_propose_pin."
+  },
+  {
+    "step": "cairn_unpin {\"pinId\":\"pin-x\"}",
+    "output": "Error: cairn_unpin requires controllerMode \"autonomous\" (current: \"reversible\")."
+  },
+  {
+    "step": "cairn_supersede_pin {\"oldPinId\":\"pin-x\",\"content\":\"y\"}",
+    "output": "Error: cairn_supersede_pin requires controllerMode \"autonomous\" (current: \"reversible\")."
+  },
+  {
+    "step": "cairn_close_task {\"stubLine\":\"Reversible close\"}",
+    "output": "Task completed (stub-mywpiww0-11-0zik0zj, ref: cairn://oc-gold-tools/task-mywpiww0-x-0zik0zj, promoted 0 pin(s), pruned 3 message(s)). Active task is now task-mywpiww0-12-0zik0zj."
+  },
+  {
+    "step": "cairn_close_task {\"stubLine\":\"Human close\"}",
+    "output": "Error: cairn_close_task is disabled in controllerMode \"human\". Enable with \"/cairn controller reversible\" or \"/cairn controller autonomous\"."
+  },
+  {
+    "step": "cairn_abandon_task {\"stubLine\":\"Human abandon\"}",
+    "output": "Error: cairn_abandon_task is disabled in controllerMode \"human\". Enable with \"/cairn controller reversible\" or \"/cairn controller autonomous\"."
+  },
+  {
+    "step": "cairn_pin {\"content\":\"Human-mode pin\"}",
+    "output": "Error: cairn_pin requires controllerMode \"autonomous\" (current: \"human\"). Enable with \"/cairn controller autonomous\" or use cairn_propose_pin."
+  }
+]

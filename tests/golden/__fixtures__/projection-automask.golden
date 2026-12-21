@@ -1,0 +1,252 @@
+[
+  {
+    "step": "context under pressure",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Run the audit."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling bash"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-big",
+              "name": "bash",
+              "input": {
+                "command": "cat big.log"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-big",
+              "name": "bash",
+              "result": {
+                "type": "text",
+                "value": "[Masked tool output (3600 tok) — restore via cairn://oc-gold-automask/task-mywpiww0-1-0zik0zj/oc-t2-m1/call-big]"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "[Masked background-result (3413 tok) — restore via cairn://oc-gold-automask/task-mywpiww0-1-0zik0zj/oc-t3-m3]"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Audit summarised."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Next step."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Working."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[ACTIVE PIN (in-place, pin-mywpiww0-4-0zik0zj, verbatim)]: Automask pin.\n</cairn_working_context>"
+            },
+            {
+              "type": "text",
+              "text": "And the next."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "next context keeps the masks",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Run the audit."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling bash"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-big",
+              "name": "bash",
+              "input": {
+                "command": "cat big.log"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-big",
+              "name": "bash",
+              "result": {
+                "type": "text",
+                "value": "[Masked tool output (3600 tok) — restore via cairn://oc-gold-automask/task-mywpiww0-1-0zik0zj/oc-t2-m1/call-big]"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "[Masked background-result (3413 tok) — restore via cairn://oc-gold-automask/task-mywpiww0-1-0zik0zj/oc-t3-m3]"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Audit summarised."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Next step."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Working."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "And the next."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Done."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[ACTIVE PIN (in-place, pin-mywpiww0-4-0zik0zj, verbatim)]: Automask pin.\n</cairn_working_context>"
+            },
+            {
+              "type": "text",
+              "text": "Last."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  }
+]

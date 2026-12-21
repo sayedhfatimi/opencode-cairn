@@ -1,0 +1,391 @@
+[
+  {
+    "step": "/cairn plan Ship the checkout service.\n- Keep webhooks idempotent.",
+    "output": "Living Plan updated to rev 1."
+  },
+  {
+    "step": "context task1 start",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1)\nShip the checkout service.\n- Keep webhooks idempotent.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 1: design the webhook handler."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "/cairn pin Webhooks verify HMAC-SHA256 before parsing.",
+    "output": "Pinned pin-mywpiww0-8-0zik0zj in-place (Zone 4 — zero Zone 1–3 prefix invalidation; promotes to Zone 3 on /cairn close)."
+  },
+  {
+    "step": "cairn_pin {\"content\":\"Retry budget is 3 attempts.\",\"kind\":\"verbatim\"}",
+    "output": "Pinned pin-mywpiww0-a-0zik0zj [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task)."
+  },
+  {
+    "step": "/cairn lesson Always verify signatures before parsing JSON.",
+    "output": "Recorded Lesson lesson-mywpiww0-c-0zik0zj."
+  },
+  {
+    "step": "context task1 tool loop",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1)\nShip the checkout service.\n- Keep webhooks idempotent.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Lessons Learned\n- [lesson-mywpiww0-c-0zik0zj] Always verify signatures before parsing JSON.",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 1: design the webhook handler."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-1",
+              "name": "read",
+              "input": {
+                "path": "src/webhooks.ts"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-1",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "export function handle(req) {\n  return verify(req);\n}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Webhook design: verify HMAC, then enqueue."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[ACTIVE PIN (in-place, pin-mywpiww0-8-0zik0zj, verbatim)]: Webhooks verify HMAC-SHA256 before parsing.\n[ACTIVE PIN (in-place, pin-mywpiww0-a-0zik0zj, verbatim, MODEL)]: Retry budget is 3 attempts.\n</cairn_working_context>"
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "/cairn close Task 1: webhook design settled",
+    "output": "Task completed (stub-mywpiww0-j-0zik0zj, ref: cairn://oc-gold-rich/task-mywpiww0-1-0zik0zj, promoted 2 pin(s)). Zone 4 will prune on the next turn; active task is now task-mywpiww0-k-0zik0zj."
+  },
+  {
+    "step": "context task2 tool loop",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1)\nShip the checkout service.\n- Keep webhooks idempotent.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-8-0zik0zj] (verbatim, authoritative) Webhooks verify HMAC-SHA256 before parsing.\n- [pin-mywpiww0-a-0zik0zj] (verbatim, authoritative, MODEL) Retry budget is 3 attempts.\n### Lessons Learned\n- [lesson-mywpiww0-c-0zik0zj] Always verify signatures before parsing JSON.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task 1: webhook design settled (ref: cairn://oc-gold-rich/task-mywpiww0-1-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 2: try a synchronous retry loop."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling bash"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-2",
+              "name": "bash",
+              "input": {
+                "command": "bun test retries"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-2",
+              "name": "bash",
+              "result": {
+                "type": "text",
+                "value": "1 fail: retry loop blocks the worker"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "cairn_abandon_task {\"stubLine\":\"Task 2: synchronous retry loop blocks the worker\"}",
+    "output": "Task abandoned (stub-mywpiww0-r-0zik0zj, ref: cairn://oc-gold-rich/task-mywpiww0-k-0zik0zj, promoted 0 pin(s), pruned 7 message(s)). Active task is now task-mywpiww0-s-0zik0zj."
+  },
+  {
+    "step": "context task3 start",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1)\nShip the checkout service.\n- Keep webhooks idempotent.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-8-0zik0zj] (verbatim, authoritative) Webhooks verify HMAC-SHA256 before parsing.\n- [pin-mywpiww0-a-0zik0zj] (verbatim, authoritative, MODEL) Retry budget is 3 attempts.\n### Lessons Learned\n- [lesson-mywpiww0-c-0zik0zj] Always verify signatures before parsing JSON.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task 1: webhook design settled (ref: cairn://oc-gold-rich/task-mywpiww0-1-0zik0zj)\n- [abandoned, MODEL] Task 2: synchronous retry loop blocks the worker (ref: cairn://oc-gold-rich/task-mywpiww0-k-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 3: implement exponential backoff."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "/cairn mode provisional",
+    "output": "Approval mode set to \"provisional\"."
+  },
+  {
+    "step": "cairn_propose_pin {\"content\":\"Use exponential backoff.\"}",
+    "output": "Proposed Pin (prop-mywpiww0-y-0zik0zj, status=pending). Ask the user to run \"/cairn approve prop-mywpiww0-y-0zik0zj\" to promote it."
+  },
+  {
+    "step": "/cairn restore cairn://oc-gold-rich/task-mywpiww0-1-0zik0zj",
+    "output": "Restored cairn://oc-gold-rich/task-mywpiww0-1-0zik0zj into Zone 4 (restoreId=restore-mywpiww0-11-0zik0zj; Zones 1–3 prefix unchanged)."
+  },
+  {
+    "step": "/cairn pin Backoff caps at 30 seconds.",
+    "output": "Pinned pin-mywpiww0-12-0zik0zj in-place (Zone 4 — zero Zone 1–3 prefix invalidation; promotes to Zone 3 on /cairn close)."
+  },
+  {
+    "step": "cairn_pin {\"content\":\"Jitter is +/- 20 percent.\"}",
+    "output": "Pinned pin-mywpiww0-14-0zik0zj [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task)."
+  },
+  {
+    "step": "context task3 projected",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1)\nShip the checkout service.\n- Keep webhooks idempotent.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-8-0zik0zj] (verbatim, authoritative) Webhooks verify HMAC-SHA256 before parsing.\n- [pin-mywpiww0-a-0zik0zj] (verbatim, authoritative, MODEL) Retry budget is 3 attempts.\n### Lessons Learned\n- [lesson-mywpiww0-c-0zik0zj] Always verify signatures before parsing JSON.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task 1: webhook design settled (ref: cairn://oc-gold-rich/task-mywpiww0-1-0zik0zj)\n- [abandoned, MODEL] Task 2: synchronous retry loop blocks the worker (ref: cairn://oc-gold-rich/task-mywpiww0-k-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task 3: implement exponential backoff."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Implementing backoff now."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[PROVISIONAL — UNAPPROVED] (prop-mywpiww0-y-0zik0zj, pin): Use exponential backoff.\n[RESTORED ARCHIVE cairn://oc-gold-rich/task-mywpiww0-1-0zik0zj]:\nTask 1: design the webhook handler.\n---\nCalling read\ntool_use:read:call-1:{\"path\":\"src/webhooks.ts\"}\ntool_result:call-1:export function handle(req) {\n  return verify(req);\n}\n---\nWebhook design: verify HMAC, then enqueue.\n[ACTIVE PIN (in-place, pin-mywpiww0-12-0zik0zj, verbatim)]: Backoff caps at 30 seconds.\n[ACTIVE PIN (in-place, pin-mywpiww0-14-0zik0zj, distilled, MODEL)]: Jitter is +/- 20 percent.\n</cairn_working_context>"
+            },
+            {
+              "type": "text",
+              "text": "Continue."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  }
+]
