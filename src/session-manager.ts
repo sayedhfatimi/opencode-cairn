@@ -15,6 +15,7 @@ import {
   resolveZone4NudgeThreshold,
   type SessionSnapshot,
   type SummarizationPort,
+  sanitizeBudgetPatch,
 } from "@sayedhfatimi/cairn/core";
 import { formatCloseFinalTurnId, toCairnSessionId } from "./ids.js";
 import {
@@ -51,36 +52,6 @@ export interface SessionManagerOptions {
   readonly resolveParentSessionId?: ParentSessionResolver;
   /** Maximum cached live ContextSession handles retained in memory (default 64). */
   readonly maxCachedSessions?: number;
-}
-
-const INTEGER_BUDGET_KEYS = new Set<keyof BudgetConfig>([
-  "maskRecencyTurns",
-  "compactionKeepRecentTurns",
-]);
-
-const ALLOWED_BUDGET_KEYS: readonly (keyof BudgetConfig)[] = [
-  ...(Object.keys(DEFAULT_BUDGET_CONFIG) as (keyof BudgetConfig)[]),
-  "zone4NudgeThreshold",
-];
-
-function sanitizeBudgetPatch(
-  raw: Partial<BudgetConfig> | undefined,
-): Partial<BudgetConfig> {
-  if (raw === undefined || raw === null || typeof raw !== "object") {
-    return {};
-  }
-  const clean: Record<string, number> = {};
-  for (const key of ALLOWED_BUDGET_KEYS) {
-    const val = raw[key];
-    if (typeof val !== "number" || !Number.isFinite(val) || val < 0) {
-      continue;
-    }
-    if (INTEGER_BUDGET_KEYS.has(key) && !Number.isInteger(val)) {
-      continue;
-    }
-    clean[key] = val;
-  }
-  return clean as Partial<BudgetConfig>;
 }
 
 export class CairnSessionManager {
