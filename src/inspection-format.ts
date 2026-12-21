@@ -4,6 +4,7 @@ import {
 } from "@sayedhfatimi/cairn/core";
 import { INSPECT_MODEL_TAG, modelTag, ZONE_MODEL_TAG } from "./authority.js";
 import { DEFAULT_CACHE_TTL_MS } from "./config.js";
+import type { CairnSessionManager } from "./session-manager.js";
 import { INITIAL_CURSOR, type OpenCodeSessionCursor } from "./types.js";
 
 /** Living Plan characters shown in the inspect summary line. */
@@ -16,28 +17,41 @@ export interface FormatInspectionOptions {
   readonly parentSnapshot?: SessionSnapshot | null;
 }
 
+/** The inherited parent's own inspect text (same clock and TTL), when there is one. */
+function formatInheritedParent(opts: FormatInspectionOptions | undefined): {
+  readonly inheritedFrom: string;
+  readonly summary: string;
+} | null {
+  if (
+    opts?.parentSnapshot === undefined ||
+    opts.parentSnapshot === null ||
+    opts.inheritedFrom === undefined ||
+    opts.inheritedFrom === null
+  ) {
+    return null;
+  }
+  return {
+    inheritedFrom: opts.inheritedFrom,
+    summary: formatInspection(opts.parentSnapshot, INITIAL_CURSOR, {
+      ...(opts.nowMs !== undefined ? { nowMs: opts.nowMs } : {}),
+      ...(opts.cacheTTLMs !== undefined ? { cacheTTLMs: opts.cacheTTLMs } : {}),
+    }),
+  };
+}
+
 export function formatInspection(
   snapshot: SessionSnapshot | null,
   cursor: OpenCodeSessionCursor,
   opts?: FormatInspectionOptions,
 ): string {
   if (snapshot === null) {
-    if (
-      opts?.parentSnapshot !== undefined &&
-      opts.parentSnapshot !== null &&
-      opts.inheritedFrom !== undefined &&
-      opts.inheritedFrom !== null
-    ) {
-      const parentSummary = formatInspection(
-        opts.parentSnapshot,
-        INITIAL_CURSOR,
-        { nowMs: opts.nowMs, cacheTTLMs: opts.cacheTTLMs },
-      );
+    const inherited = formatInheritedParent(opts);
+    if (inherited !== null) {
       return [
-        `cairn session: inactive (inheriting read-only Zones 2–3 from parent session "${opts.inheritedFrom}"; parent ArchiveRefs are restorable via cairn_restore).`,
+        `cairn session: inactive (inheriting read-only Zones 2–3 from parent session "${inherited.inheritedFrom}"; parent ArchiveRefs are restorable via cairn_restore).`,
         "",
         "--- Inherited Parent Context (read-only) ---",
-        parentSummary,
+        inherited.summary,
       ].join("\n");
     }
     return "cairn session: inactive (no Living Plan, Pins, Lessons, or Tasks recorded yet; run /cairn plan <text> or /cairn pin <text> to start).";
@@ -126,23 +140,31 @@ export function formatInspection(
     }
   }
 
-  if (
-    opts?.parentSnapshot !== undefined &&
-    opts.parentSnapshot !== null &&
-    opts.inheritedFrom !== undefined &&
-    opts.inheritedFrom !== null
-  ) {
-    const parentSummary = formatInspection(
-      opts.parentSnapshot,
-      INITIAL_CURSOR,
-      { nowMs: opts.nowMs, cacheTTLMs: opts.cacheTTLMs },
-    );
+  const inherited = formatInheritedParent(opts);
+  if (inherited !== null) {
     lines.push(
       "",
-      `--- Inherited Parent Context (read-only from "${opts.inheritedFrom}") ---`,
-      parentSummary,
+      `--- Inherited Parent Context (read-only from "${inherited.inheritedFrom}") ---`,
+      inherited.summary,
     );
   }
 
   return lines.join("\n");
+}
+
+/**
+ * The inspect report for an OpenCode session (with its inherited parent context), as shown
+ * by `cairn_inspect`, `/cairn` and `/cairn inspect`.
+ */
+export async function renderInspectionReport(
+  manager: CairnSessionManager,
+  sessionID: string,
+): Promise<string> {
+  const { snapshot, cursor, inheritedFrom, parentSnapshot } =
+    await manager.inspectWithInheritance(sessionID);
+  return formatInspection(snapshot, cursor, {
+    cacheTTLMs: manager.getDefaultCacheTTLMs(),
+    inheritedFrom,
+    parentSnapshot,
+  });
 }

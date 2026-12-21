@@ -8,7 +8,7 @@ import {
   isOneOf,
   parseArchiveRef,
 } from "@sayedhfatimi/cairn/core";
-import { formatInspection } from "./inspection-format.js";
+import { renderInspectionReport } from "./inspection-format.js";
 import { classifyOpenCodeSyntheticTurn } from "./opencode-messages.js";
 import type { CairnSessionManager } from "./session-manager.js";
 
@@ -39,13 +39,7 @@ export async function executeCairnCommand(
 ): Promise<string> {
   const trimmed = rawArgs.trim();
   if (trimmed.length === 0) {
-    const { snapshot, cursor, inheritedFrom, parentSnapshot } =
-      await manager.inspectWithInheritance(sessionID);
-    return `${formatInspection(snapshot, cursor, {
-      cacheTTLMs: manager.getDefaultCacheTTLMs(),
-      inheritedFrom,
-      parentSnapshot,
-    })}\n\nRun "/cairn help" for all subcommands.`;
+    return `${await renderInspectionReport(manager, sessionID)}\n\nRun "/cairn help" for all subcommands.`;
   }
 
   const match = trimmed.match(/^(\S+)(?:\s+([\s\S]*))?$/);
@@ -57,13 +51,7 @@ export async function executeCairnCommand(
   }
 
   if (sub === "inspect" || sub === "status") {
-    const { snapshot, cursor, inheritedFrom, parentSnapshot } =
-      await manager.inspectWithInheritance(sessionID);
-    return formatInspection(snapshot, cursor, {
-      cacheTTLMs: manager.getDefaultCacheTTLMs(),
-      inheritedFrom,
-      parentSnapshot,
-    });
+    return renderInspectionReport(manager, sessionID);
   }
 
   if (sub === "reset") {

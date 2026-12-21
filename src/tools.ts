@@ -12,7 +12,7 @@ import {
 } from "@sayedhfatimi/cairn/core";
 import { isModelAuthored, MODEL_AUTHORITY } from "./authority.js";
 import { errorMessage } from "./errors.js";
-import { formatInspection } from "./inspection-format.js";
+import { renderInspectionReport } from "./inspection-format.js";
 import type { CairnSessionManager } from "./session-manager.js";
 
 const DEFAULT_RESTORE_MAX_CHARS = 24_000;
@@ -127,14 +127,8 @@ export function registerCairnTools(
       additionalProperties: false,
     },
     execute: async (_input, context) => {
-      const { snapshot, cursor, inheritedFrom, parentSnapshot } =
-        await manager.inspectWithInheritance(context.sessionID);
       return {
-        content: formatInspection(snapshot, cursor, {
-          cacheTTLMs: manager.getDefaultCacheTTLMs(),
-          inheritedFrom,
-          parentSnapshot,
-        }),
+        content: await renderInspectionReport(manager, context.sessionID),
       };
     },
   });
