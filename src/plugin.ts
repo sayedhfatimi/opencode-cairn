@@ -236,7 +236,7 @@ export function createCairnPlugin(
               }
 
               // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated,
-              // OR an opted-in reversible/autonomous session crosses its Zone 4 pressure nudge threshold),
+              // OR a reversible/autonomous session crosses its Zone 4 pressure nudge threshold),
               // while still inheriting read-only parent Zones 2–3 when spawned as a child subagent.
               if (!isActive) {
                 const nudgeThreshold =

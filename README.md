@@ -24,10 +24,14 @@ Or add it to your `opencode.jsonc`:
       "package": "@sayedhfatimi/opencode-cairn",
       "options": {
         "approvalMode": "strict",
-        "controllerMode": "human",
+        "controllerMode": "autonomous",
         "inheritParentContext": "readonly",
         "coldCacheMode": "advisory",
-        "autoMask": true
+        "autoMask": true,
+        "budget": {
+          "compactionThreshold": 48000,
+          "zone4NudgeThreshold": 36000
+        }
       }
     }
   ]
@@ -90,7 +94,7 @@ Read the full **[User Guide & Configuration Reference (docs/usage.md)](docs/usag
   - Filters disallowed controller-tier tools out of `event.tools` so `"human"` mode adds **zero** extra Zone 1 tool-schema tokens, and passes through untouched with zero storage writes when no `cairn` features are active (zero-harm baseline).
 - **`ctx.session.hook("compaction")`:** Preserves `cairn`'s Living Plan, Active Pins (including in-place pins), Lessons, and Task Stubs read-only from `inspect()` if OpenCode runs compaction, and resets message cursors and mask sequence floors cleanly.
 - **`/cairn` slash command:** Human-authoritative controls (`/cairn plan`, `/cairn pin`, `/cairn unpin`, `/cairn lesson`, `/cairn close`, `/cairn abandon`, `/cairn restore`, `/cairn approve`, `/cairn reject`, `/cairn mask`, `/cairn inspect`, `/cairn mode`, `/cairn controller`, `/cairn cold-cache`, `/cairn ack`, `/cairn reset`, `/cairn help`).
-- **Model-callable tools & 3-tier `controllerMode`:** Always exposes the 5 core tools (`cairn_inspect`, `cairn_propose_pin`, `cairn_propose_lesson`, `cairn_propose_plan_update`, `cairn_restore`). Opting into `"reversible"` adds `cairn_close_task` and `cairn_abandon_task`; opting into `"autonomous"` adds `[MODEL]`-tagged `cairn_pin`, `cairn_unpin`, and `cairn_supersede_pin` with hard core protection against mutating human Pins.
+- **Model-callable tools & 3-tier `controllerMode`:** Always exposes the 5 core tools (`cairn_inspect`, `cairn_propose_pin`, `cairn_propose_lesson`, `cairn_propose_plan_update`, `cairn_restore`). Defaults to **`"autonomous"`** (exposing `[MODEL]`-tagged `cairn_pin`, `cairn_unpin`, `cairn_supersede_pin`, `cairn_close_task`, and `cairn_abandon_task` with hard core protection against mutating human Pins and KV-cache-safe Zone 4 pressure nudges). Set `"controllerMode": "reversible"` for task-closing only, or `"controllerMode": "human"` (or `/cairn controller human`) for strict manual control with zero extra Zone 1 tool-schema tokens.
 
 ## Live Verified Benchmarks (`opencode v2.6.4`)
 

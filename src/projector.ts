@@ -774,6 +774,9 @@ function attachAnchoredNudgeToOpenCodeMessage(
  */
 const SINGLE_TURN_TOOL_FALLBACK_MIN_MSGS = 6;
 
+const SINGLE_TURN_SUBPHASE_HINT =
+  " (In a long single-turn investigation or subagent run, you can call cairn_close_task after completing an evidence-gathering or research sub-phase — you stay in the same turn with a clean window while pinned findings remain in Zone 3.)";
+
 /** Returns true when the tail message of `messages` (within `[activeStart, length)`) can carry an anchored Zone 4 nudge. */
 export function isNudgeableOpenCodeTail(
   messages: readonly SessionRequestMessage[],
@@ -1174,9 +1177,16 @@ export async function projectOpenCodeContext(params: {
       isFreshTail &&
       isNudgeableOpenCodeTail(visibleMessages, activeTaskStartIndex)
     ) {
+      const tailMsg = visibleMessages[tailIdx];
+      const isSingleTurnFallback =
+        tailMsg === undefined ||
+        tailMsg.role !== "user" ||
+        isOpenCodeBackgroundResultMessage(tailMsg);
       nudgedTaskId = activeTaskId;
       nudgedMsgIndex = tailIdx;
-      nudgedMessage = pressureAdvisory.message;
+      nudgedMessage = isSingleTurnFallback
+        ? `${pressureAdvisory.message}${SINGLE_TURN_SUBPHASE_HINT}`
+        : pressureAdvisory.message;
       newlyAnchored = true;
     }
   }

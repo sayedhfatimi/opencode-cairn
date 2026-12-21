@@ -183,24 +183,52 @@ describe("opencode-cairn v0.5.0 autonomous controller, inheritance & background-
     const dispose = await plugin.setup(host.ctx);
 
     try {
-      // 1. Default "human" mode: strips all 5 controller tools from event.tools on idle sessions!
-      const idleEvent = host.makeContextEvent("s-ctrl", [
+      // 0. Default "autonomous" mode: exposes all 5 controller tools with zero storage writes on idle!
+      const defaultIdleEvent = host.makeContextEvent("s-default-auto", [
         { role: "user", content: [{ type: "text", text: "hello" }] },
       ]);
-      await host.runContext(idleEvent);
-      expect(host.storage.size).toBe(0); // zero storage writes!
-      expect(Object.keys(idleEvent.tools)).toContain("read");
-      expect(Object.keys(idleEvent.tools)).toContain("cairn_inspect");
-      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_close_task");
-      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_abandon_task");
-      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_pin");
-      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_unpin");
-      expect(Object.keys(idleEvent.tools)).not.toContain("cairn_supersede_pin");
+      await host.runContext(defaultIdleEvent);
+      expect(host.storage.size).toBe(0);
+      expect(Object.keys(defaultIdleEvent.tools)).toContain("cairn_close_task");
+      expect(Object.keys(defaultIdleEvent.tools)).toContain("cairn_pin");
+      expect(Object.keys(defaultIdleEvent.tools)).toContain(
+        "cairn_supersede_pin",
+      );
 
-      const humanCloseErr = await host.runTool("s-ctrl", "cairn_close_task", {
-        stubLine: "blocked",
+      // 1. Explicit "human" mode: strips all 5 controller tools from event.tools and blocks execution!
+      const humanHost = createFakeHost();
+      const humanPlugin = createCairnPlugin({
+        clock,
+        optionsOverride: { controllerMode: "human" },
       });
-      expect(humanCloseErr).toContain('controllerMode "human"');
+      const disposeHuman = await humanPlugin.setup(humanHost.ctx);
+      try {
+        const idleEvent = humanHost.makeContextEvent("s-ctrl", [
+          { role: "user", content: [{ type: "text", text: "hello" }] },
+        ]);
+        await humanHost.runContext(idleEvent);
+        expect(humanHost.storage.size).toBe(0); // zero storage writes!
+        expect(Object.keys(idleEvent.tools)).toContain("read");
+        expect(Object.keys(idleEvent.tools)).toContain("cairn_inspect");
+        expect(Object.keys(idleEvent.tools)).not.toContain("cairn_close_task");
+        expect(Object.keys(idleEvent.tools)).not.toContain(
+          "cairn_abandon_task",
+        );
+        expect(Object.keys(idleEvent.tools)).not.toContain("cairn_pin");
+        expect(Object.keys(idleEvent.tools)).not.toContain("cairn_unpin");
+        expect(Object.keys(idleEvent.tools)).not.toContain(
+          "cairn_supersede_pin",
+        );
+
+        const humanCloseErr = await humanHost.runTool(
+          "s-ctrl",
+          "cairn_close_task",
+          { stubLine: "blocked" },
+        );
+        expect(humanCloseErr).toContain('controllerMode "human"');
+      } finally {
+        await disposeHuman?.();
+      }
 
       // 2. Switch to "reversible": exposes ONLY cairn_close_task & cairn_abandon_task
       const revOut = await host.runCommand("s-ctrl", "controller reversible");
@@ -1093,11 +1121,15 @@ describe("opencode-cairn v0.5.0 autonomous controller, inheritance & background-
           "<cairn_advisory>",
         );
       }
-      // Brand-new tool message (index 6) carries autonomous nudge
+      // Brand-new tool message (index 6) carries autonomous nudge + single-turn subagent sub-phase hint
       const toolTailStr = JSON.stringify(evCrossed.messages[6]);
       expect(toolTailStr).toContain("<cairn_advisory>");
       expect(toolTailStr).toContain("cairn_pin");
+      expect(toolTailStr).toContain("cairn_supersede_pin");
       expect(toolTailStr).toContain("cairn_close_task");
+      expect(toolTailStr).toContain(
+        "single-turn investigation or subagent run",
+      );
 
       // Next step in SAME task: another tool call without closing yet
       const nextMsgs: SessionRequestMessage[] = [
@@ -1165,10 +1197,51 @@ describe("opencode-cairn v0.5.0 autonomous controller, inheritance & background-
       );
       await autoHost.runContext(evTask2);
       expect(evTask2.messages).toHaveLength(1);
-      expect(JSON.stringify(evTask2.messages[0])).toContain("<cairn_advisory>");
+      const task2MsgStr = JSON.stringify(evTask2.messages[0]);
+      expect(task2MsgStr).toContain("<cairn_advisory>");
+      // User-boundary nudge omits the single-turn tool-fallback subagent addendum
+      expect(task2MsgStr).not.toContain(
+        "single-turn investigation or subagent run",
+      );
       expect(evTask2.system.map((p) => p.text).join("\n")).toContain(
         "Completed billing audit",
       );
+
+      // Rolling-progress [MODEL] pin hygiene: once >= 3 active [MODEL] pins exist,
+      // cairn_pin and cairn_close_task surface exact [MODEL] pin IDs (excluding human pins)
+      await autoHost.runCommand(
+        "auto-nudge",
+        "pin Human pin excluded from MODEL list",
+      );
+      const pin1Out = await autoHost.runTool("auto-nudge", "cairn_pin", {
+        content: "Progress snapshot 1",
+      });
+      expect(pin1Out).not.toContain("Active [MODEL] pins");
+      await autoHost.runTool("auto-nudge", "cairn_pin", {
+        content: "Progress snapshot 2",
+      });
+      const pin3Out = await autoHost.runTool("auto-nudge", "cairn_pin", {
+        content: "Progress snapshot 3",
+      });
+      expect(pin3Out).toContain("Active [MODEL] pins (3):");
+      expect(pin3Out).toContain("cairn_supersede_pin");
+      expect(pin3Out).not.toContain("Human pin excluded from MODEL list");
+      const closeOut = await autoHost.runTool(
+        "auto-nudge",
+        "cairn_close_task",
+        { stubLine: "Closed task with 3 MODEL pins" },
+      );
+      expect(closeOut).toContain("Active [MODEL] pins (3):");
+
+      // Downgrading to "reversible" omits the cairn_supersede_pin hygiene tip on cairn_close_task
+      await autoHost.runCommand("auto-nudge", "controller reversible");
+      const closeInRev = await autoHost.runTool(
+        "auto-nudge",
+        "cairn_close_task",
+        { stubLine: "Closed in reversible mode" },
+      );
+      expect(closeInRev).not.toContain("Active [MODEL] pins");
+      await autoHost.runCommand("auto-nudge", "controller autonomous");
 
       // Compaction resets anchored nudge cursor cleanly
       await autoHost.runCompaction("auto-nudge");

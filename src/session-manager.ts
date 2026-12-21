@@ -214,7 +214,7 @@ export class CairnSessionManager {
    */
   async getEffectiveControllerMode(sessionID: string): Promise<ControllerMode> {
     if (!(await this.hasActiveState(sessionID))) {
-      return this.pluginOptions.controllerMode ?? "human";
+      return this.pluginOptions.controllerMode ?? "autonomous";
     }
     const session = await this.getOrOpenUnlocked(sessionID);
     return session.state.controllerMode;
@@ -411,7 +411,7 @@ export class CairnSessionManager {
           clock: this.clock,
           budget: this.buildBudget(),
           approvalMode: this.pluginOptions.approvalMode ?? "strict",
-          controllerMode: this.pluginOptions.controllerMode ?? "human",
+          controllerMode: this.pluginOptions.controllerMode ?? "autonomous",
           coldCacheMode: this.pluginOptions.coldCacheMode ?? "advisory",
           snapshotIntervalEvents: 25,
         });

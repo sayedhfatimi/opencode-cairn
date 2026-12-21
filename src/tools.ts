@@ -6,6 +6,7 @@ import {
   type ControllerMode,
   parseArchiveRef,
   type RestoreOptions,
+  type SessionSnapshot,
 } from "@sayedhfatimi/cairn/core";
 import {
   type CairnSessionManager,
@@ -13,6 +14,30 @@ import {
 } from "./session-manager.js";
 
 const DEFAULT_RESTORE_MAX_CHARS = 24_000;
+const MODEL_PIN_HYGIENE_THRESHOLD = 3;
+const MAX_HYGIENE_PIN_LIST = 10;
+
+function formatModelPinHygieneHint(snapshot: SessionSnapshot): string {
+  const modelPins = [
+    ...snapshot.consolidatedPins,
+    ...snapshot.inPlacePins,
+  ].filter((p) => p.authority === "model_autonomous");
+  if (modelPins.length < MODEL_PIN_HYGIENE_THRESHOLD) {
+    return "";
+  }
+  const shown = modelPins.slice(0, MAX_HYGIENE_PIN_LIST);
+  const overflow = modelPins.length - shown.length;
+  const lines = shown.map((p) => {
+    const compact = p.content.replace(/\s+/g, " ").trim();
+    const preview =
+      compact.length > 72 ? `${compact.slice(0, 72)}...` : compact;
+    return `  - ${p.pinId}: ${preview}`;
+  });
+  if (overflow > 0) {
+    lines.push(`  ... and ${overflow} more (run cairn_inspect for full list)`);
+  }
+  return `\nActive [MODEL] pins (${modelPins.length}):\n${lines.join("\n")}\nTip: update rolling status/progress pins with cairn_supersede_pin(oldPinId, ...) or remove obsolete ones with cairn_unpin(pinId) instead of stacking duplicates.`;
+}
 
 export const REVERSIBLE_CAIRN_TOOLS = [
   "cairn_close_task",
@@ -332,7 +357,7 @@ export function registerCairnTools(
   tools.add({
     name: "cairn_close_task",
     description:
-      "Close and archive the completed current task with a concise one-line stub, promoting any active in-place Pins to Zone 3 and pruning Zone 4 working context losslessly (restorable via cairn_restore). Requires controllerMode 'reversible' or 'autonomous'. Writes no project files.",
+      "Close and archive a completed task or sub-phase with a concise one-line stub, promoting any active in-place Pins to Zone 3 and pruning Zone 4 working context losslessly (restorable via cairn_restore). Safe mid-turn during long single-prompt investigations or subagents — you stay in the same turn with a clean window. Requires controllerMode 'reversible' or 'autonomous'. Writes no project files.",
     input: {
       type: "object",
       properties: {
@@ -369,8 +394,15 @@ export function registerCairnTools(
             stubLine,
             actor: "model_autonomous",
           });
+          let pinHygieneHint = "";
+          if (mode === "autonomous") {
+            const { snapshot } = await manager.inspect(context.sessionID);
+            if (snapshot !== null) {
+              pinHygieneHint = formatModelPinHygieneHint(snapshot);
+            }
+          }
           return {
-            content: `Task completed (${closed.stubId}, ref: ${closed.archiveRef}, promoted ${closed.promotedCount} pin(s), pruned ${closed.prunedMessageCount} message(s)). Active task is now ${closed.nextTaskId}.`,
+            content: `Task completed (${closed.stubId}, ref: ${closed.archiveRef}, promoted ${closed.promotedCount} pin(s), pruned ${closed.prunedMessageCount} message(s)). Active task is now ${closed.nextTaskId}.${pinHygieneHint}`,
           };
         } catch (err) {
           return {
@@ -438,7 +470,7 @@ export function registerCairnTools(
   tools.add({
     name: "cairn_pin",
     description:
-      "Create an in-place [MODEL] Pin (settled finding, contract, or invariant) that stays in Zone 4 with zero prefix invalidation and promotes to Zone 3 on cairn_close_task. Requires controllerMode 'autonomous'. Cannot mutate human Pins. Writes no project files.",
+      "Create an in-place [MODEL] Pin (settled finding, contract, or invariant) that stays in Zone 4 with zero prefix invalidation and promotes to Zone 3 on cairn_close_task. For rolling status or progress updates, prefer cairn_supersede_pin(oldPinId, ...) instead of stacking duplicate pins. Requires controllerMode 'autonomous'. Cannot mutate human Pins. Writes no project files.",
     input: {
       type: "object",
       properties: {
@@ -485,8 +517,9 @@ export function registerCairnTools(
             content,
             actor: "model_autonomous",
           });
+          const pinHygieneHint = formatModelPinHygieneHint(session.inspect());
           return {
-            content: `Pinned ${pinId} [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task).`,
+            content: `Pinned ${pinId} [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task).${pinHygieneHint}`,
           };
         } catch (err) {
           return {

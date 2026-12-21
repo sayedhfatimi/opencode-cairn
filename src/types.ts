@@ -15,7 +15,7 @@ export interface StorageLike {
 export interface CairnPluginOptions {
   /** Default approval mode for new sessions ("strict" | "provisional"). Defaults to "strict". */
   readonly approvalMode?: ApprovalMode;
-  /** Default controller authority mode ("human" | "reversible" | "autonomous"). Defaults to "human". */
+  /** Default controller authority mode ("human" | "reversible" | "autonomous"). Defaults to "autonomous". */
   readonly controllerMode?: ControllerMode;
   /**
    * Whether child subagent sessions automatically inherit their active parent session's
