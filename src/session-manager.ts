@@ -8,6 +8,7 @@ import {
   DEFAULT_BUDGET_CONFIG,
   defaultClock,
   type EpistemicAuthority,
+  KeyedMutex,
   parseArchiveRef,
   type RequestProjection,
   type ResolvedArchiveContent,
@@ -73,7 +74,7 @@ export class CairnSessionManager {
     readonly SessionRequestMessage[]
   >();
   private readonly parentIdCache = new Map<string, string | null>();
-  private readonly sessionLocks = new Map<string, Promise<void>>();
+  private readonly sessionLocks = new KeyedMutex();
 
   constructor(options: SessionManagerOptions) {
     this.store = options.store;
@@ -89,26 +90,8 @@ export class CairnSessionManager {
    * Serializes all operations for a given OpenCode sessionID to prevent concurrent
    * tool calls, hooks, commands, and resets from racing on sequence numbers.
    */
-  async runExclusive<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.sessionLocks.get(sessionID) ?? Promise.resolve();
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const next = prev.then(
-      () => gate,
-      () => gate,
-    );
-    this.sessionLocks.set(sessionID, next);
-    await prev.catch(() => undefined);
-    try {
-      return await fn();
-    } finally {
-      release?.();
-      if (this.sessionLocks.get(sessionID) === next) {
-        this.sessionLocks.delete(sessionID);
-      }
-    }
+  runExclusive<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
+    return this.sessionLocks.run(sessionID, fn);
   }
 
   private cacheSession(

@@ -3,6 +3,7 @@ import {
   type CanonicalEvent,
   ConcurrencyConflictError,
   isValidStateSnapshot,
+  KeyedMutex,
   type LoadEventsOptions,
   type SessionId,
   type SessionStateSnapshot,
@@ -26,7 +27,7 @@ const CURSOR_KEY_PREFIX = "cairn:cursor:";
 
 export class OpenCodeStorageSessionStore implements SessionStore {
   private readonly storage: StorageLike;
-  private readonly queues = new Map<string, Promise<void>>();
+  private readonly writeLocks = new KeyedMutex();
 
   constructor(storage: StorageLike) {
     this.storage = storage;
@@ -42,28 +43,6 @@ export class OpenCodeStorageSessionStore implements SessionStore {
 
   private cursorKey(sessionId: string): string {
     return `${CURSOR_KEY_PREFIX}${sessionId}`;
-  }
-
-  private async enqueue<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.queues.get(key) ?? Promise.resolve();
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const next = prev.then(
-      () => gate,
-      () => gate,
-    );
-    this.queues.set(key, next);
-    await prev.catch(() => undefined);
-    try {
-      return await fn();
-    } finally {
-      release?.();
-      if (this.queues.get(key) === next) {
-        this.queues.delete(key);
-      }
-    }
   }
 
   async exists(sessionId: SessionId): Promise<boolean> {
@@ -107,7 +86,7 @@ export class OpenCodeStorageSessionStore implements SessionStore {
 
   async saveSnapshot(snapshot: SessionStateSnapshot): Promise<void> {
     const key = this.snapshotKey(snapshot.sessionId);
-    await this.enqueue(key, async () => {
+    await this.writeLocks.run(key, async () => {
       const existing = await this.loadSnapshot(snapshot.sessionId);
       if (existing !== null && existing.seq > snapshot.seq) {
         return;
@@ -122,7 +101,7 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     events: readonly CanonicalEvent[],
   ): Promise<void> {
     const key = this.streamKey(sessionId);
-    await this.enqueue(key, async () => {
+    await this.writeLocks.run(key, async () => {
       const existing = await this.loadEvents(sessionId);
       const actualSeq =
         existing.length === 0 ? 0 : (existing[existing.length - 1]?.seq ?? 0);
@@ -209,7 +188,7 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     cursor: OpenCodeSessionCursor,
   ): Promise<void> {
     const key = this.cursorKey(sessionId);
-    await this.enqueue(key, async () => {
+    await this.writeLocks.run(key, async () => {
       await this.storage.set(key, cursor);
     });
   }
@@ -219,13 +198,13 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     rawSessionID?: string,
   ): Promise<void> {
     const cursorId = rawSessionID ?? String(sessionId);
-    await this.enqueue(this.streamKey(sessionId), async () => {
+    await this.writeLocks.run(this.streamKey(sessionId), async () => {
       await this.storage.remove(this.streamKey(sessionId));
     });
-    await this.enqueue(this.snapshotKey(sessionId), async () => {
+    await this.writeLocks.run(this.snapshotKey(sessionId), async () => {
       await this.storage.remove(this.snapshotKey(sessionId));
     });
-    await this.enqueue(this.cursorKey(cursorId), async () => {
+    await this.writeLocks.run(this.cursorKey(cursorId), async () => {
       await this.storage.remove(this.cursorKey(cursorId));
     });
   }
