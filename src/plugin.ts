@@ -1,4 +1,8 @@
 import { Plugin } from "@opencode/plugin";
+import type {
+  SessionCompaction,
+  SessionContext,
+} from "@opencode/plugin/promise/session";
 import {
   type Clock,
   resolveZone4NudgeThreshold,
@@ -39,6 +43,137 @@ import {
   withoutCairnSystemParts,
 } from "./zone-render.js";
 
+interface ContextHookDeps {
+  readonly manager: CairnSessionManager;
+  readonly pluginOptions: CairnPluginOptions;
+  /** Test clock; projection uses `Date.now()` without one. */
+  readonly clock?: Clock;
+}
+
+/** System part asking OpenCode's compaction summary to keep cairn's Zones 2–3 verbatim. */
+const COMPACTION_GUARD_TEXT =
+  "Preserve all cairn Living Plan, Active Pins, Lessons, and Task Stub ArchiveRefs verbatim in the compaction summary.";
+
+/**
+ * The `context` hook: filters controller tools for the session's mode, records the
+ * transcript, and projects Zones 2–4 (or only inherited parent Zones 2–3 while the
+ * session is idle). Fails open: errors are logged, never thrown into OpenCode.
+ */
+async function handleContextEvent(
+  { manager, pluginOptions, clock }: ContextHookDeps,
+  event: SessionContext,
+): Promise<void> {
+  try {
+    // Read-only ancestor lookup runs BEFORE acquiring event.sessionID's lock so
+    // even cyclic parentID metadata can never AB-BA deadlock across session locks.
+    const inherited = await manager.getInheritedParentSnapshot(event.sessionID);
+    await manager.runExclusive(event.sessionID, async () => {
+      const effectiveMode = await manager.getEffectiveControllerMode(
+        event.sessionID,
+      );
+      // Always strip disallowed controller-tier tools so "human" mode adds
+      // zero Zone 1 tool-schema tokens.
+      filterEventToolsForControllerMode(event.tools, effectiveMode);
+
+      const visibleMessages = withoutCairnControlMessages(event.messages);
+      const isActive = await manager.hasActiveState(event.sessionID);
+      if (isActive || effectiveMode !== "human") {
+        manager.recordObservedMessages(event.sessionID, visibleMessages);
+      }
+
+      // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated,
+      // OR a reversible/autonomous session crosses its Zone 4 pressure nudge threshold),
+      // while still inheriting read-only parent Zones 2–3 when spawned as a child subagent.
+      if (!isActive) {
+        const nudgeThreshold =
+          effectiveMode !== "human"
+            ? resolveZone4NudgeThreshold(manager.getEffectiveBudget())
+            : 0;
+        const shouldWakeForNudge =
+          nudgeThreshold > 0 &&
+          isNudgeableOpenCodeTail(visibleMessages, 0) &&
+          estimateOpenCodeMessagesTokens(visibleMessages) >= nudgeThreshold;
+        if (!shouldWakeForNudge) {
+          if (inherited !== null) {
+            projectInheritedParentContext({
+              parentSnapshot: inherited.snapshot,
+              parentSessionId: inherited.parentSessionId,
+              event,
+              visibleMessages,
+              options: pluginOptions,
+            });
+          } else {
+            event.messages = visibleMessages;
+          }
+          return;
+        }
+      }
+      const modelId = openCodeModelId(event.model);
+      const session = await manager.getOrOpen(event.sessionID, modelId);
+      const cursor = await manager.loadCursor(event.sessionID);
+      const result = await projectOpenCodeContext({
+        session,
+        event,
+        cursor,
+        options: pluginOptions,
+        inheritedParent: inherited,
+        ...(clock !== undefined ? { nowMs: clock.now() } : {}),
+      });
+      await manager.saveCursor(event.sessionID, result.cursor);
+    });
+  } catch (err) {
+    // Fail open: never crash OpenCode's Effect fiber on a plugin error.
+    console.warn(
+      `[opencode-cairn] context hook failed open for session "${event.sessionID}": ${errorMessage(
+        err,
+      )}`,
+    );
+  }
+}
+
+/**
+ * The `compaction` hook: adds the session's Zones 2–3 (with in-place pins) and a guard to
+ * the compaction prompt, then resets the cursor. Fails open like the context hook.
+ */
+async function handleCompactionEvent(
+  manager: CairnSessionManager,
+  event: SessionCompaction,
+): Promise<void> {
+  try {
+    await manager.runExclusive(event.sessionID, async () => {
+      if (!(await manager.hasActiveState(event.sessionID))) {
+        return;
+      }
+      const { snapshot } = await manager.inspect(event.sessionID);
+      if (snapshot === null || !hasZone23Content(snapshot)) {
+        await manager.resetCursorAfterCompaction(event.sessionID);
+        return;
+      }
+      const baseSystem = withoutCairnSystemParts(event.system);
+      // Render directly from read-only snapshot (never call prepareRequest during compaction)
+      const parts = renderCairnSystemPartsFromSnapshot(snapshot, {
+        includeInPlacePins: true,
+      });
+      event.system = [
+        ...baseSystem,
+        ...parts,
+        {
+          type: "text",
+          text: COMPACTION_GUARD_TEXT,
+          metadata: { [CAIRN_SYSTEM_METADATA_KEY]: "compaction-guard" },
+        },
+      ];
+      await manager.resetCursorAfterCompaction(event.sessionID);
+    });
+  } catch (err) {
+    console.warn(
+      `[opencode-cairn] compaction hook failed open for session "${event.sessionID}": ${errorMessage(
+        err,
+      )}`,
+    );
+  }
+}
+
 export interface CreateCairnPluginOptions {
   readonly clock?: Clock;
   readonly optionsOverride?: CairnPluginOptions;
@@ -67,6 +202,11 @@ export function createCairnPlugin(
         resolveParentSessionId: createParentSessionResolver(ctx),
       });
 
+      const hookDeps: ContextHookDeps = {
+        manager,
+        pluginOptions,
+        ...(overrides?.clock !== undefined ? { clock: overrides.clock } : {}),
+      };
       const disposables: Array<{ dispose(): Promise<void> }> = [];
 
       disposables.push(
@@ -104,120 +244,15 @@ export function createCairnPlugin(
       );
 
       disposables.push(
-        await ctx.session.hook("context", async (event) => {
-          try {
-            // Read-only ancestor lookup runs BEFORE acquiring event.sessionID's lock so
-            // even cyclic parentID metadata can never AB-BA deadlock across session locks.
-            const inherited = await manager.getInheritedParentSnapshot(
-              event.sessionID,
-            );
-            await manager.runExclusive(event.sessionID, async () => {
-              const effectiveMode = await manager.getEffectiveControllerMode(
-                event.sessionID,
-              );
-              // Always strip disallowed controller-tier tools so "human" mode adds
-              // zero Zone 1 tool-schema tokens.
-              filterEventToolsForControllerMode(event.tools, effectiveMode);
-
-              const visibleMessages = withoutCairnControlMessages(
-                event.messages,
-              );
-              const isActive = await manager.hasActiveState(event.sessionID);
-              if (isActive || effectiveMode !== "human") {
-                manager.recordObservedMessages(
-                  event.sessionID,
-                  visibleMessages,
-                );
-              }
-
-              // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated,
-              // OR a reversible/autonomous session crosses its Zone 4 pressure nudge threshold),
-              // while still inheriting read-only parent Zones 2–3 when spawned as a child subagent.
-              if (!isActive) {
-                const nudgeThreshold =
-                  effectiveMode !== "human"
-                    ? resolveZone4NudgeThreshold(manager.getEffectiveBudget())
-                    : 0;
-                const shouldWakeForNudge =
-                  nudgeThreshold > 0 &&
-                  isNudgeableOpenCodeTail(visibleMessages, 0) &&
-                  estimateOpenCodeMessagesTokens(visibleMessages) >=
-                    nudgeThreshold;
-                if (!shouldWakeForNudge) {
-                  if (inherited !== null) {
-                    projectInheritedParentContext({
-                      parentSnapshot: inherited.snapshot,
-                      parentSessionId: inherited.parentSessionId,
-                      event,
-                      visibleMessages,
-                      options: pluginOptions,
-                    });
-                  } else {
-                    event.messages = visibleMessages;
-                  }
-                  return;
-                }
-              }
-              const modelId = openCodeModelId(event.model);
-              const session = await manager.getOrOpen(event.sessionID, modelId);
-              const cursor = await manager.loadCursor(event.sessionID);
-              const result = await projectOpenCodeContext({
-                session,
-                event,
-                cursor,
-                options: pluginOptions,
-                inheritedParent: inherited,
-                nowMs: overrides?.clock?.now(),
-              });
-              await manager.saveCursor(event.sessionID, result.cursor);
-            });
-          } catch (err) {
-            // Fail open: never crash OpenCode's Effect fiber on a plugin error.
-            console.warn(
-              `[opencode-cairn] context hook failed open for session "${event.sessionID}": ${errorMessage(
-                err,
-              )}`,
-            );
-          }
-        }),
+        await ctx.session.hook("context", (event) =>
+          handleContextEvent(hookDeps, event),
+        ),
       );
 
       disposables.push(
-        await ctx.session.hook("compaction", async (event) => {
-          try {
-            await manager.runExclusive(event.sessionID, async () => {
-              if (!(await manager.hasActiveState(event.sessionID))) {
-                return;
-              }
-              const { snapshot } = await manager.inspect(event.sessionID);
-              if (snapshot === null || !hasZone23Content(snapshot)) {
-                await manager.resetCursorAfterCompaction(event.sessionID);
-                return;
-              }
-              const baseSystem = withoutCairnSystemParts(event.system);
-              // Render directly from read-only snapshot (never call prepareRequest during compaction)
-              const parts = renderCairnSystemPartsFromSnapshot(snapshot, {
-                includeInPlacePins: true,
-              });
-              event.system = [
-                ...baseSystem,
-                ...parts,
-                {
-                  type: "text",
-                  text: "Preserve all cairn Living Plan, Active Pins, Lessons, and Task Stub ArchiveRefs verbatim in the compaction summary.",
-                  metadata: { [CAIRN_SYSTEM_METADATA_KEY]: "compaction-guard" },
-                },
-              ];
-              await manager.resetCursorAfterCompaction(event.sessionID);
-            });
-          } catch (err) {
-            console.warn(
-              `[opencode-cairn] compaction hook failed open for session "${event.sessionID}": ${errorMessage(
-                err,
-              )}`,
-            );
-          }
-        }),
+        await ctx.session.hook("compaction", (event) =>
+          handleCompactionEvent(manager, event),
+        ),
       );
 
       return async () => {
