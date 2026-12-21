@@ -49,6 +49,10 @@ export class OpenCodeProviderAdapter extends ProjectionPassthroughAdapter<"openc
   }
 }
 
+/** Longest deterministic distill fallback (source text cut with "..." beyond it). */
+const DISTILL_FALLBACK_MAX_CHARS = 240;
+const ELLIPSIS = "...";
+
 export type TextGenerator = (input: {
   readonly prompt: string;
   readonly system?: string;
@@ -117,7 +121,10 @@ export class OpenCodeSummarizer implements SummarizationPort {
     }
     const trimmed = input.sourceText.trim();
     return {
-      content: trimmed.length > 240 ? `${trimmed.slice(0, 237)}...` : trimmed,
+      content:
+        trimmed.length > DISTILL_FALLBACK_MAX_CHARS
+          ? `${trimmed.slice(0, DISTILL_FALLBACK_MAX_CHARS - ELLIPSIS.length)}${ELLIPSIS}`
+          : trimmed,
     };
   }
 

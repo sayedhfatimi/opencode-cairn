@@ -16,6 +16,7 @@ import type { CairnSessionManager } from "./session-manager.js";
 const DEFAULT_RESTORE_MAX_CHARS = 24_000;
 const MODEL_PIN_HYGIENE_THRESHOLD = 3;
 const MAX_HYGIENE_PIN_LIST = 10;
+const HYGIENE_PIN_PREVIEW_CHARS = 72;
 
 function formatModelPinHygieneHint(snapshot: SessionSnapshot): string {
   const modelPins = [
@@ -30,7 +31,9 @@ function formatModelPinHygieneHint(snapshot: SessionSnapshot): string {
   const lines = shown.map((p) => {
     const compact = p.content.replace(/\s+/g, " ").trim();
     const preview =
-      compact.length > 72 ? `${compact.slice(0, 72)}...` : compact;
+      compact.length > HYGIENE_PIN_PREVIEW_CHARS
+        ? `${compact.slice(0, HYGIENE_PIN_PREVIEW_CHARS)}...`
+        : compact;
     return `  - ${p.pinId}: ${preview}`;
   });
   if (overflow > 0) {

@@ -2,7 +2,11 @@ import {
   resolveZone4NudgeThreshold,
   type SessionSnapshot,
 } from "@sayedhfatimi/cairn/core";
+import { DEFAULT_CACHE_TTL_MS } from "./config.js";
 import { INITIAL_CURSOR, type OpenCodeSessionCursor } from "./types.js";
+
+/** Living Plan characters shown in the inspect summary line. */
+const PLAN_PREVIEW_CHARS = 100;
 
 export interface FormatInspectionOptions {
   readonly nowMs?: number;
@@ -39,7 +43,7 @@ export function formatInspection(
   }
 
   const nowMs = opts?.nowMs ?? Date.now();
-  const cacheTTLMs = opts?.cacheTTLMs ?? 5 * 60 * 1_000;
+  const cacheTTLMs = opts?.cacheTTLMs ?? DEFAULT_CACHE_TTL_MS;
   let cacheStatus = "idle n/a (no requests sent yet)";
   if (snapshot.lastRequestAt !== null) {
     const idleSec = Math.max(
@@ -58,8 +62,8 @@ export function formatInspection(
     snapshot.livingPlan === null
       ? "(none)"
       : `rev ${snapshot.livingPlan.revision} — ${
-          snapshot.livingPlan.content.length > 100
-            ? `${snapshot.livingPlan.content.slice(0, 100).replace(/\s+/g, " ")}...`
+          snapshot.livingPlan.content.length > PLAN_PREVIEW_CHARS
+            ? `${snapshot.livingPlan.content.slice(0, PLAN_PREVIEW_CHARS).replace(/\s+/g, " ")}...`
             : snapshot.livingPlan.content.replace(/\s+/g, " ")
         }`;
 

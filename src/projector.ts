@@ -50,6 +50,15 @@ import {
   resolveZone23Placement,
 } from "./zone-render.js";
 
+/** Turns Stage-1 masking assumes are left in the task when weighing cache-write cost. */
+const STAGE1_EXPECTED_REMAINING_TURNS = 4;
+
+/**
+ * Minimum share of the nudge threshold the live (OpenCode) active slice must reach before
+ * a pressure nudge is anchored, so a nudge is not anchored right after OpenCode compacted.
+ */
+const NUDGE_LIVE_SLICE_MIN_RATIO = 0.85;
+
 function hasAnyCairnFeatures(
   session: ContextSession<RequestProjection>,
   cursor: OpenCodeSessionCursor,
@@ -294,7 +303,7 @@ export async function projectOpenCodeContext(params: {
       maskableTurnClassifier: classifyOpenCodeSyntheticTurn,
       cacheEconomics: {
         cacheWriteToReadRatio: inferCacheWriteToReadRatio(modelId),
-        expectedRemainingTurns: 4,
+        expectedRemainingTurns: STAGE1_EXPECTED_REMAINING_TURNS,
         forceForOverflow: isHardOverflow,
       },
     });
@@ -322,7 +331,8 @@ export async function projectOpenCodeContext(params: {
     visibleMessages.length > activeTaskStartIndex &&
     estimateOpenCodeMessagesTokens(
       visibleMessages.slice(activeTaskStartIndex),
-    ) >= Math.floor(pressureAdvisory.nudgeThreshold * 0.85)
+    ) >=
+      Math.floor(pressureAdvisory.nudgeThreshold * NUDGE_LIVE_SLICE_MIN_RATIO)
   ) {
     const tailIdx = visibleMessages.length - 1;
     const isFreshTail =

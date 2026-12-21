@@ -17,6 +17,15 @@ import {
   type SummarizationPort,
   sanitizeBudgetPatch,
 } from "@sayedhfatimi/cairn/core";
+import {
+  DEFAULT_APPROVAL_MODE,
+  DEFAULT_COLD_CACHE_MODE,
+  DEFAULT_CONTROLLER_MODE,
+  DEFAULT_MAX_CACHED_SESSIONS,
+  resolveDefaultCacheTTLMs,
+  resolveDefaultContextWindow,
+  SNAPSHOT_INTERVAL_EVENTS,
+} from "./config.js";
 import { formatCloseFinalTurnId, toCairnSessionId } from "./ids.js";
 import {
   convertOpenCodeMessagesToTurns,
@@ -82,7 +91,8 @@ export class CairnSessionManager {
     this.clock = options.clock ?? defaultClock;
     this.fetchTrailingAssistantText = options.fetchTrailingAssistantText;
     this.resolveParentSessionId = options.resolveParentSessionId;
-    this.maxCachedSessions = options.maxCachedSessions ?? 64;
+    this.maxCachedSessions =
+      options.maxCachedSessions ?? DEFAULT_MAX_CACHED_SESSIONS;
   }
 
   /**
@@ -109,22 +119,10 @@ export class CairnSessionManager {
   }
 
   private buildProvider(modelId: string): OpenCodeProviderAdapter {
-    const defaultWindow =
-      typeof this.pluginOptions.defaultContextWindow === "number" &&
-      Number.isFinite(this.pluginOptions.defaultContextWindow) &&
-      this.pluginOptions.defaultContextWindow > 0
-        ? this.pluginOptions.defaultContextWindow
-        : 200_000;
-    const defaultTTL =
-      typeof this.pluginOptions.defaultCacheTTLMs === "number" &&
-      Number.isFinite(this.pluginOptions.defaultCacheTTLMs) &&
-      this.pluginOptions.defaultCacheTTLMs >= 0
-        ? this.pluginOptions.defaultCacheTTLMs
-        : 5 * 60 * 1_000;
     return new OpenCodeProviderAdapter({
       modelId,
-      maxContextWindow: defaultWindow,
-      cacheTTLMs: defaultTTL,
+      maxContextWindow: resolveDefaultContextWindow(this.pluginOptions),
+      cacheTTLMs: resolveDefaultCacheTTLMs(this.pluginOptions),
     });
   }
 
@@ -153,7 +151,7 @@ export class CairnSessionManager {
    */
   async getEffectiveControllerMode(sessionID: string): Promise<ControllerMode> {
     if (!(await this.hasActiveState(sessionID))) {
-      return this.pluginOptions.controllerMode ?? "autonomous";
+      return this.pluginOptions.controllerMode ?? DEFAULT_CONTROLLER_MODE;
     }
     const session = await this.getOrOpenUnlocked(sessionID);
     return session.state.controllerMode;
@@ -340,7 +338,7 @@ export class CairnSessionManager {
           provider,
           summarizer: this.summarizer,
           clock: this.clock,
-          snapshotIntervalEvents: 25,
+          snapshotIntervalEvents: SNAPSHOT_INTERVAL_EVENTS,
         })
       : await ContextSession.open({
           sessionId: cairnId,
@@ -349,10 +347,13 @@ export class CairnSessionManager {
           summarizer: this.summarizer,
           clock: this.clock,
           budget: this.buildBudget(),
-          approvalMode: this.pluginOptions.approvalMode ?? "strict",
-          controllerMode: this.pluginOptions.controllerMode ?? "autonomous",
-          coldCacheMode: this.pluginOptions.coldCacheMode ?? "advisory",
-          snapshotIntervalEvents: 25,
+          approvalMode:
+            this.pluginOptions.approvalMode ?? DEFAULT_APPROVAL_MODE,
+          controllerMode:
+            this.pluginOptions.controllerMode ?? DEFAULT_CONTROLLER_MODE,
+          coldCacheMode:
+            this.pluginOptions.coldCacheMode ?? DEFAULT_COLD_CACHE_MODE,
+          snapshotIntervalEvents: SNAPSHOT_INTERVAL_EVENTS,
         });
 
     this.cacheSession(sessionID, session);
@@ -611,11 +612,7 @@ export class CairnSessionManager {
   }
 
   getDefaultCacheTTLMs(): number {
-    return typeof this.pluginOptions.defaultCacheTTLMs === "number" &&
-      Number.isFinite(this.pluginOptions.defaultCacheTTLMs) &&
-      this.pluginOptions.defaultCacheTTLMs >= 0
-      ? this.pluginOptions.defaultCacheTTLMs
-      : 5 * 60 * 1_000;
+    return resolveDefaultCacheTTLMs(this.pluginOptions);
   }
 
   dispose(): void {

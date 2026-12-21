@@ -4,7 +4,7 @@ import {
   resolveZone4NudgeThreshold,
 } from "@sayedhfatimi/cairn/core";
 import { executeCairnCommand } from "./commands.js";
-import { parsePluginOptions } from "./config.js";
+import { resolvePluginOptions } from "./config.js";
 import {
   createOpenCodeTextGenerator,
   createParentSessionResolver,
@@ -44,10 +44,10 @@ export function createCairnPlugin(
   return Plugin.define({
     id: "cairn",
     async setup(ctx) {
-      const pluginOptions: CairnPluginOptions = {
-        ...parsePluginOptions(ctx.options),
-        ...overrides?.optionsOverride,
-      };
+      const pluginOptions = resolvePluginOptions(
+        ctx.options,
+        overrides?.optionsOverride,
+      );
       const store = new OpenCodeStorageSessionStore(ctx.storage);
       const summarizer = new OpenCodeSummarizer(
         createOpenCodeTextGenerator(ctx, pluginOptions),
