@@ -5,7 +5,6 @@ import type {
 import {
   type AtomicTurnGroup,
   asToolCallId,
-  asTurnId,
   type CanonicalSessionState,
   type ContextSession,
   type HarnessHeader,
@@ -18,8 +17,12 @@ import {
   type ToolUseBlock,
   type TurnId,
 } from "@sayedhfatimi/cairn/core";
+import {
+  formatOpenCodeTurnId,
+  parseOpenCodeTurnId,
+  toCairnToolCallIdSegment,
+} from "./ids.js";
 import { inferCacheWriteToReadRatio } from "./provider-bridge.js";
-import { sanitizeCairnIdSegment } from "./session-manager.js";
 import type { CairnPluginOptions, OpenCodeSessionCursor } from "./types.js";
 
 export type SystemPart = SessionContext["system"][number];
@@ -29,7 +32,6 @@ export const CAIRN_CONTROL_METADATA_KEY = "cairnControl";
 
 const BACKGROUND_RESULT_RE =
   /^\s*(?:<background-result(?:\s[^>]*)?>[\s\S]*?<\/background-result>\s*)+$/i;
-const OPENCODE_TURN_ID_RE = /^oc-t(\d+)-m(\d+)$/;
 
 /** Returns true when an OpenCode `user` message consists solely of synthetic `<background-result>` envelope(s). */
 export function isOpenCodeBackgroundResultMessage(
@@ -202,9 +204,9 @@ export function convertOpenCodeMessagesToTurns(
   let ts = nowMs;
   let turnSeq = initialTurnSeq;
 
-  const allocTurnId = (msgIndex: number): ReturnType<typeof asTurnId> => {
+  const allocTurnId = (msgIndex: number): TurnId => {
     turnSeq += 1;
-    return asTurnId(`oc-t${turnSeq}-m${msgIndex}`);
+    return formatOpenCodeTurnId(turnSeq, msgIndex);
   };
 
   while (i < messages.length) {
@@ -267,7 +269,7 @@ export function convertOpenCodeMessagesToTurns(
               hasRunningToolResult = true;
               continue;
             }
-            const sanitizedId = sanitizeCairnIdSegment(part.id, "tool");
+            const sanitizedId = toCairnToolCallIdSegment(part.id);
             const serialized = serializeToolResultValue(part.result);
             toolResultsById.set(part.id, {
               kind: "tool_result",
@@ -508,24 +510,6 @@ interface MaskedUserTurnEntry {
 interface ActiveTaskMasks {
   readonly toolOutputs: Map<string, string>;
   readonly userTurnsByMsgIndex: Map<number, MaskedUserTurnEntry[]>;
-}
-
-function parseOpenCodeTurnId(
-  turnId: string,
-): { readonly turnSeq: number; readonly msgIndex: number } | null {
-  const m = OPENCODE_TURN_ID_RE.exec(turnId);
-  if (m === null || m[1] === undefined || m[2] === undefined) return null;
-  const turnSeq = Number.parseInt(m[1], 10);
-  const msgIndex = Number.parseInt(m[2], 10);
-  if (
-    !Number.isSafeInteger(turnSeq) ||
-    turnSeq < 0 ||
-    !Number.isSafeInteger(msgIndex) ||
-    msgIndex < 0
-  ) {
-    return null;
-  }
-  return { turnSeq, msgIndex };
 }
 
 function getRecordedUserTurnText(
@@ -855,7 +839,7 @@ function applyStage1Masks(
     let changed = false;
     const nextContent = msg.content.map((part) => {
       if (part.type !== "tool-result") return part;
-      const sanitizedId = sanitizeCairnIdSegment(part.id, "tool");
+      const sanitizedId = toCairnToolCallIdSegment(part.id);
       const placeholder =
         masks.toolOutputs.get(sanitizedId) ?? masks.toolOutputs.get(part.id);
       if (placeholder === undefined) return part;

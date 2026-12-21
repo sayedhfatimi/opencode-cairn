@@ -6,6 +6,7 @@ import type {
 import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
 import type { ArchiveRef } from "@sayedhfatimi/cairn/core";
 import { executeCairnCommand } from "../src/commands.js";
+import { toCairnSessionId } from "../src/ids.js";
 import {
   convertOpenCodeMessagesToTurns,
   projectOpenCodeContext,
@@ -19,7 +20,6 @@ import {
 import {
   CairnSessionManager,
   formatInspection,
-  toCairnSessionId,
 } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
 import { registerCairnTools } from "../src/tools.js";

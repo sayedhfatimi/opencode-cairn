@@ -1,8 +1,6 @@
 import type { SessionRequestMessage } from "@opencode/plugin/promise/session";
 import {
   type ArchiveRef,
-  asSessionId,
-  asTurnId,
   type BudgetConfig,
   type Clock,
   ContextSession,
@@ -15,10 +13,10 @@ import {
   type ResolvedArchiveContent,
   type RestoreOptions,
   resolveZone4NudgeThreshold,
-  type SessionId,
   type SessionSnapshot,
   type SummarizationPort,
 } from "@sayedhfatimi/cairn/core";
+import { formatCloseFinalTurnId, toCairnSessionId } from "./ids.js";
 import {
   convertOpenCodeMessagesToTurns,
   isOpenCodeBackgroundResultMessage,
@@ -31,18 +29,6 @@ import {
   INITIAL_CURSOR,
   type OpenCodeSessionCursor,
 } from "./types.js";
-
-/**
- * Sanitizes host-supplied IDs so they never contain `/` (reserved by cairn's ArchiveRef URI grammar).
- */
-export function sanitizeCairnIdSegment(raw: string, fallback = "id"): string {
-  const cleaned = raw.trim().replaceAll("/", "_");
-  return cleaned.length > 0 ? cleaned : fallback;
-}
-
-export function toCairnSessionId(sessionID: string): SessionId {
-  return asSessionId(sanitizeCairnIdSegment(sessionID, "opencode-session"));
-}
 
 export type TrailingAssistantFetcher = (
   sessionID: string,
@@ -543,7 +529,7 @@ export class CairnSessionManager {
               nextTurnSeq += 1;
               await session.recordResponse({
                 kind: "assistant_turn",
-                turnId: asTurnId(`oc-t${nextTurnSeq}-close-final`),
+                turnId: formatCloseFinalTurnId(nextTurnSeq),
                 content: [{ kind: "text", text: trailingText }],
                 timestamp: this.clock.now(),
               });
