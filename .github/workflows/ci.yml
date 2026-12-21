@@ -14,3 +14,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - name: scripts/quality-suite.ts matches the pi-cairn twin (from line 2)
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/sayedhfatimi/pi-cairn/main/scripts/quality-suite.ts -o "$RUNNER_TEMP/quality-suite.twin.ts"
+          diff <(tail -n +2 scripts/quality-suite.ts) <(tail -n +2 "$RUNNER_TEMP/quality-suite.twin.ts")
