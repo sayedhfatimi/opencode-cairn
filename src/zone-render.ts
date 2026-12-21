@@ -261,6 +261,15 @@ export function buildZone4Envelope(
   );
 }
 
+/** `event.system` without parts cairn added on an earlier hook (tagged with the metadata key). */
+export function withoutCairnSystemParts(
+  system: readonly SystemPart[],
+): SystemPart[] {
+  return system.filter(
+    (part) => part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
+  );
+}
+
 /**
  * Places Zones 2–3 in a leading `<cairn_session_context>` block: prepended to the first
  * message when it is a `user` message, otherwise as a new leading `user` message.

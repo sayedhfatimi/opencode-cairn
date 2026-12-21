@@ -62,6 +62,21 @@ export function isCairnControlMessage(msg: SessionRequestMessage): boolean {
   return msg.metadata?.[CAIRN_CONTROL_METADATA_KEY] === true;
 }
 
+/** OpenCode messages without the synthetic /cairn command notices (what the model sees). */
+export function withoutCairnControlMessages(
+  messages: readonly SessionRequestMessage[],
+): SessionRequestMessage[] {
+  return messages.filter((m) => !isCairnControlMessage(m));
+}
+
+/** cairn's model id for an OpenCode model ref: `<providerID>/<id>`. */
+export function openCodeModelId(model: {
+  readonly providerID: string;
+  readonly id: string;
+}): string {
+  return `${model.providerID}/${model.id}`;
+}
+
 /** Returns true for OpenCode internal control markers (effort/tool-change system messages). */
 export function isOpenCodeControlMarker(msg: SessionRequestMessage): boolean {
   if (msg.role !== "system") return false;

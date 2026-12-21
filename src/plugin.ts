@@ -5,6 +5,7 @@ import {
 } from "@sayedhfatimi/cairn/core";
 import { executeCairnCommand } from "./commands.js";
 import { resolvePluginOptions } from "./config.js";
+import { errorMessage } from "./errors.js";
 import {
   createOpenCodeTextGenerator,
   createParentSessionResolver,
@@ -12,7 +13,8 @@ import {
 } from "./host-adapters.js";
 import {
   estimateOpenCodeMessagesTokens,
-  isCairnControlMessage,
+  openCodeModelId,
+  withoutCairnControlMessages,
 } from "./opencode-messages.js";
 import { isNudgeableOpenCodeTail } from "./pressure-nudge.js";
 import {
@@ -34,6 +36,7 @@ import {
 import {
   hasZone23Content,
   renderCairnSystemPartsFromSnapshot,
+  withoutCairnSystemParts,
 } from "./zone-render.js";
 
 export interface CreateCairnPluginOptions {
@@ -81,7 +84,7 @@ export function createCairnPlugin(
                   invocation.prompt.text,
                 );
               } catch (err) {
-                output = `[cairn error] ${err instanceof Error ? err.message : String(err)}`;
+                output = `[cairn error] ${errorMessage(err)}`;
               }
               await ctx.session.synthetic({
                 sessionID: invocation.sessionID,
@@ -117,8 +120,8 @@ export function createCairnPlugin(
               // zero Zone 1 tool-schema tokens.
               filterEventToolsForControllerMode(event.tools, effectiveMode);
 
-              const visibleMessages = event.messages.filter(
-                (m) => !isCairnControlMessage(m),
+              const visibleMessages = withoutCairnControlMessages(
+                event.messages,
               );
               const isActive = await manager.hasActiveState(event.sessionID);
               if (isActive || effectiveMode !== "human") {
@@ -156,7 +159,7 @@ export function createCairnPlugin(
                   return;
                 }
               }
-              const modelId = `${event.model.providerID}/${event.model.id}`;
+              const modelId = openCodeModelId(event.model);
               const session = await manager.getOrOpen(event.sessionID, modelId);
               const cursor = await manager.loadCursor(event.sessionID);
               const result = await projectOpenCodeContext({
@@ -172,9 +175,9 @@ export function createCairnPlugin(
           } catch (err) {
             // Fail open: never crash OpenCode's Effect fiber on a plugin error.
             console.warn(
-              `[opencode-cairn] context hook failed open for session "${event.sessionID}": ${
-                err instanceof Error ? err.message : String(err)
-              }`,
+              `[opencode-cairn] context hook failed open for session "${event.sessionID}": ${errorMessage(
+                err,
+              )}`,
             );
           }
         }),
@@ -192,10 +195,7 @@ export function createCairnPlugin(
                 await manager.resetCursorAfterCompaction(event.sessionID);
                 return;
               }
-              const baseSystem = event.system.filter(
-                (part) =>
-                  part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
-              );
+              const baseSystem = withoutCairnSystemParts(event.system);
               // Render directly from read-only snapshot (never call prepareRequest during compaction)
               const parts = renderCairnSystemPartsFromSnapshot(snapshot, {
                 includeInPlacePins: true,
@@ -213,9 +213,9 @@ export function createCairnPlugin(
             });
           } catch (err) {
             console.warn(
-              `[opencode-cairn] compaction hook failed open for session "${event.sessionID}": ${
-                err instanceof Error ? err.message : String(err)
-              }`,
+              `[opencode-cairn] compaction hook failed open for session "${event.sessionID}": ${errorMessage(
+                err,
+              )}`,
             );
           }
         }),

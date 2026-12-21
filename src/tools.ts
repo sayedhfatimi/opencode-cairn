@@ -11,6 +11,7 @@ import {
   type SessionSnapshot,
 } from "@sayedhfatimi/cairn/core";
 import { isModelAuthored, MODEL_AUTHORITY } from "./authority.js";
+import { errorMessage } from "./errors.js";
 import { formatInspection } from "./inspection-format.js";
 import type { CairnSessionManager } from "./session-manager.js";
 
@@ -316,7 +317,7 @@ export function registerCairnTools(
         parseArchiveRef(ref);
       } catch (err) {
         return {
-          content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+          content: `Error: ${errorMessage(err)}`,
         };
       }
       const restoreOptions: RestoreOptions = {
@@ -350,7 +351,7 @@ export function registerCairnTools(
         };
       } catch (err) {
         return {
-          content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+          content: `Error: ${errorMessage(err)}`,
         };
       }
     },
@@ -410,7 +411,7 @@ export function registerCairnTools(
           };
         } catch (err) {
           return {
-            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+            content: `Error: ${errorMessage(err)}`,
           };
         }
       });
@@ -462,7 +463,7 @@ export function registerCairnTools(
           };
         } catch (err) {
           return {
-            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+            content: `Error: ${errorMessage(err)}`,
           };
         }
       });
@@ -527,7 +528,7 @@ export function registerCairnTools(
           };
         } catch (err) {
           return {
-            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+            content: `Error: ${errorMessage(err)}`,
           };
         }
       });
@@ -588,7 +589,7 @@ export function registerCairnTools(
           return { content: `Unpinned [MODEL] Pin ${pinId}.` };
         } catch (err) {
           return {
-            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+            content: `Error: ${errorMessage(err)}`,
           };
         }
       });
@@ -675,7 +676,7 @@ export function registerCairnTools(
           };
         } catch (err) {
           return {
-            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+            content: `Error: ${errorMessage(err)}`,
           };
         }
       });

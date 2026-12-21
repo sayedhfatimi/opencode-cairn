@@ -39,6 +39,7 @@ import {
   type CairnPluginOptions,
   INITIAL_CURSOR,
   type OpenCodeSessionCursor,
+  withoutNudgeAnchor,
 } from "./types.js";
 import { hasZone23Content } from "./zone-render.js";
 
@@ -510,14 +511,8 @@ export class CairnSessionManager {
         : knownCount
       : knownCount;
 
-    const {
-      nudgedTaskId: _nt,
-      nudgedMsgIndex: _ni,
-      nudgedMessage: _nm,
-      ...cursorBase
-    } = cursor;
     await this.saveCursor(sessionID, {
-      ...cursorBase,
+      ...withoutNudgeAnchor(cursor),
       nextTurnSeq,
       activeTaskStartIndex: nextStart,
       syncedMessageCount: isAutonomous
@@ -558,14 +553,8 @@ export class CairnSessionManager {
       cursor.nextTurnSeq ?? 0,
       session?.state.turns.size ?? 0,
     );
-    const {
-      nudgedTaskId: _nt,
-      nudgedMsgIndex: _ni,
-      nudgedMessage: _nm,
-      ...cursorBase
-    } = cursor;
     await this.saveCursor(sessionID, {
-      ...cursorBase,
+      ...withoutNudgeAnchor(cursor),
       activeTaskStartIndex: 0,
       syncedMessageCount: 0,
       lastObservedMessageCount: 0,

@@ -81,6 +81,22 @@ export const INITIAL_CURSOR: OpenCodeSessionCursor = {
   nextTurnSeq: 0,
 };
 
+/** A copy of `cursor` without its Zone 4 nudge anchor (other keys keep their order). */
+export function withoutNudgeAnchor(
+  cursor: OpenCodeSessionCursor,
+): Omit<
+  OpenCodeSessionCursor,
+  "nudgedTaskId" | "nudgedMsgIndex" | "nudgedMessage"
+> {
+  const {
+    nudgedTaskId: _taskId,
+    nudgedMsgIndex: _msgIndex,
+    nudgedMessage: _message,
+    ...rest
+  } = cursor;
+  return rest;
+}
+
 /** `metadata` key marking cairn's own `event.system` parts (value: zone number or tag). */
 export const CAIRN_SYSTEM_METADATA_KEY = "cairnZone";
 /** `metadata` key marking synthetic /cairn command notices (never sent to the LLM). */

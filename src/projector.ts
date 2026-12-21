@@ -18,14 +18,15 @@ import {
   convertOpenCodeMessagesToTurns,
   estimateOpenCodeMessagesTokens,
   extractTextBlocks,
-  isCairnControlMessage,
   isErrorToolResult,
   isOpenCodeBackgroundResultMessage,
   isOpenCodeControlMarker,
   isRunningToolPart,
+  openCodeModelId,
   serializeToolResultValue,
   snapToAtomicBoundary,
   syntheticUserMessage,
+  withoutCairnControlMessages,
 } from "./opencode-messages.js";
 import {
   attachAnchoredNudgeToOpenCodeMessage,
@@ -39,11 +40,7 @@ import {
   type MaskedUserTurnEntry,
   pushUserTurnMask,
 } from "./stage1-masks.js";
-import {
-  CAIRN_SYSTEM_METADATA_KEY,
-  type CairnPluginOptions,
-  type OpenCodeSessionCursor,
-} from "./types.js";
+import type { CairnPluginOptions, OpenCodeSessionCursor } from "./types.js";
 import {
   buildZone4Envelope,
   hasZone23Content,
@@ -51,6 +48,7 @@ import {
   renderCairnSystemPartsFromSnapshot,
   resolveZone23Placement,
   withLeadingZone23Block,
+  withoutCairnSystemParts,
   withZone4Envelope,
 } from "./zone-render.js";
 
@@ -109,9 +107,7 @@ export async function projectOpenCodeContext(params: {
   const { session, event, options } = params;
   const nowMs = params.nowMs ?? Date.now();
 
-  const visibleMessages = event.messages.filter(
-    (m) => !isCairnControlMessage(m),
-  );
+  const visibleMessages = withoutCairnControlMessages(event.messages);
 
   // Detect OpenCode compaction or revert (message history shrank below our synced cursor)
   const historyShrank =
@@ -180,9 +176,7 @@ export async function projectOpenCodeContext(params: {
   syncedMessageCount = converted.nextSyncedCount;
   nextTurnSeq = converted.nextTurnSeq;
 
-  const baseSystem = event.system.filter(
-    (part) => part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
-  );
+  const baseSystem = withoutCairnSystemParts(event.system);
 
   const inheritedSystemParts =
     params.inheritedParent !== undefined && params.inheritedParent !== null
@@ -230,7 +224,7 @@ export async function projectOpenCodeContext(params: {
     ? params.cursor.nudgedMessage
     : undefined;
 
-  const modelId = `${event.model.providerID}/${event.model.id}`;
+  const modelId = openCodeModelId(event.model);
   const buildUpdatedCursor = (): OpenCodeSessionCursor => ({
     activeTaskStartIndex,
     syncedMessageCount,
@@ -593,9 +587,7 @@ export function projectInheritedParentContext(params: {
     return false;
   }
 
-  const baseSystem = event.system.filter(
-    (part) => part.metadata?.[CAIRN_SYSTEM_METADATA_KEY] === undefined,
-  );
+  const baseSystem = withoutCairnSystemParts(event.system);
   const placement = resolveZone23Placement(
     event.model.providerID,
     options.zone23Placement,
