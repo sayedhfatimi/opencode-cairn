@@ -3,7 +3,7 @@ import {
   type Clock,
   resolveZone4NudgeThreshold,
 } from "@sayedhfatimi/cairn/core";
-import { executeCairnCommand } from "./commands.js";
+import { CAIRN_COMMAND_DESCRIPTION, executeCairnCommand } from "./commands.js";
 import { resolvePluginOptions } from "./config.js";
 import { errorMessage } from "./errors.js";
 import {
@@ -73,8 +73,7 @@ export function createCairnPlugin(
         await ctx.command.transform((editor) => {
           editor.add({
             name: "cairn",
-            description:
-              "Manage cairn 4-zone context pruning (/cairn help|inspect|plan|pin|unpin|lesson|close|abandon|restore|approve|reject|mask|mode|controller|cold-cache|ack|reset)",
+            description: CAIRN_COMMAND_DESCRIPTION,
             execute: async (invocation) => {
               let output: string;
               try {
