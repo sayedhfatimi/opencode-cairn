@@ -15,7 +15,7 @@ Specs, plans, decisions, trackers and session logs live in `dev-vault` under the
 - Use **`bun`** exclusively (`bun install`, `bun test`, `bun run check`). Never use npm/pnpm/yarn.
 - Lint/format with **Biome** (`bun run lint`, `bun run lint:fix`).
 - Before committing, `bun run check` (`biome check`, `tsc --noEmit`, `bun test`) must be green.
-- `live:*` scripts call paid model APIs (keys from `.env`, never committed); run them only when the owner asks.
+- `live:*` scripts call paid model APIs and exit unless `OPENCODE_CAIRN_LIVE_TEST=1`; API keys come from the environment (e.g. `op run --env-file …`, or a git-ignored `.env`). Run them only when the owner asks.
 
 ## Byte-identical model-visible and persisted text
 
@@ -26,4 +26,4 @@ Specs, plans, decisions, trackers and session logs live in `dev-vault` under the
 
 - `sayedhfatimi/pi-cairn` (`~/Projects/pi-cairn`) implements the same harness on Pi. A change to shared behaviour (tools, `/cairn` commands, Zone 2–4 rendering, cursor and nudge logic, `scripts/quality-suite.ts`) needs the matching change in pi-cairn, or a tracker item saying why not.
 - Primitives both plugins share live in cairn core (`@sayedhfatimi/cairn/core`): use them rather than re-implementing them here. A fix they need goes into cairn first.
-- `scripts/quality-suite.ts` is byte-identical in both repos; edit both copies together.
+- `scripts/quality-suite.ts` has a twin in pi-cairn, identical apart from the line-1 comment naming the other copy; edit both copies together.
