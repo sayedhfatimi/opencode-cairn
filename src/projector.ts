@@ -23,6 +23,7 @@ import {
   isOpenCodeControlMarker,
   isRunningToolPart,
   openCodeModelId,
+  recordConvertedTurns,
   serializeToolResultValue,
   snapToAtomicBoundary,
   syntheticUserMessage,
@@ -166,13 +167,7 @@ export async function projectOpenCodeContext(params: {
     nowMs,
     nextTurnSeq,
   );
-  for (const turn of converted.turns) {
-    if (turn.kind === "assistant_turn") {
-      await session.recordResponse(turn);
-    } else {
-      await session.recordTurn(turn);
-    }
-  }
+  await recordConvertedTurns(session, converted.turns);
   syncedMessageCount = converted.nextSyncedCount;
   nextTurnSeq = converted.nextTurnSeq;
 

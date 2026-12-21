@@ -2,7 +2,9 @@ import type { SessionRequestMessage } from "@opencode/plugin/promise/session";
 import {
   type AtomicTurnGroup,
   asToolCallId,
+  type ContextSession,
   type MaskableTurnClassifier,
+  type RequestProjection,
   type TextBlock,
   type ToolResultBlock,
   type ToolUseBlock,
@@ -373,6 +375,20 @@ export function convertOpenCodeMessagesToTurns(
   }
 
   return { turns, nextSyncedCount: i, nextTurnSeq: turnSeq };
+}
+
+/** Records converted turns in order: assistant turns as responses, the rest as turns. */
+export async function recordConvertedTurns(
+  session: ContextSession<RequestProjection>,
+  turns: readonly AtomicTurnGroup[],
+): Promise<void> {
+  for (const turn of turns) {
+    if (turn.kind === "assistant_turn") {
+      await session.recordResponse(turn);
+    } else {
+      await session.recordTurn(turn);
+    }
+  }
 }
 
 /** Cheap in-memory token estimator for idle-session threshold checks (zero storage writes). */

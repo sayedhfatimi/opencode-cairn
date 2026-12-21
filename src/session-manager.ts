@@ -31,6 +31,7 @@ import { formatCloseFinalTurnId, toCairnSessionId } from "./ids.js";
 import {
   convertOpenCodeMessagesToTurns,
   isOpenCodeBackgroundResultMessage,
+  recordConvertedTurns,
   snapToAtomicBoundary,
 } from "./opencode-messages.js";
 import { OpenCodeProviderAdapter } from "./provider-bridge.js";
@@ -433,13 +434,7 @@ export class CairnSessionManager {
           this.clock.now(),
           nextTurnSeq,
         );
-        for (const turn of converted.turns) {
-          if (turn.kind === "assistant_turn") {
-            await session.recordResponse(turn);
-          } else {
-            await session.recordTurn(turn);
-          }
-        }
+        await recordConvertedTurns(session, converted.turns);
         syncedMessageCount = converted.nextSyncedCount;
         nextTurnSeq = converted.nextTurnSeq;
       }
