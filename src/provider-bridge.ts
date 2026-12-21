@@ -27,7 +27,25 @@ export { inferCacheWriteToReadRatio } from "@sayedhfatimi/cairn/core";
  */
 export class OpenCodeProviderAdapter extends ProjectionPassthroughAdapter<"opencode"> {
   constructor(options: OpenCodeProviderAdapterOptions) {
-    super({ ...options, id: "opencode" });
+    // Read each option once through [[Get]] (inherited properties and getters
+    // included, as before), not via an own-property spread.
+    const {
+      modelId,
+      maxContextWindow,
+      cacheTTLMs,
+      supportsExplicitCacheBreakpoints,
+      cacheWriteToReadRatio,
+    } = options;
+    super({
+      id: "opencode",
+      modelId,
+      ...(maxContextWindow !== undefined ? { maxContextWindow } : {}),
+      ...(cacheTTLMs !== undefined ? { cacheTTLMs } : {}),
+      ...(supportsExplicitCacheBreakpoints !== undefined
+        ? { supportsExplicitCacheBreakpoints }
+        : {}),
+      ...(cacheWriteToReadRatio !== undefined ? { cacheWriteToReadRatio } : {}),
+    });
   }
 }
 
