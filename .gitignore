@@ -3,3 +3,6 @@ dist/
 .opencode/
 *.log
 .DS_Store
+*.tsbuildinfo
+.env
+.env.*

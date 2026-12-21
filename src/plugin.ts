@@ -111,13 +111,14 @@ async function handleContextEvent(
       const modelId = openCodeModelId(event.model);
       const session = await manager.getOrOpen(event.sessionID, modelId);
       const cursor = await manager.loadCursor(event.sessionID);
+      const nowMs = overrides?.clock?.now();
       const result = await projectOpenCodeContext({
         session,
         event,
         cursor,
         options: pluginOptions,
         inheritedParent: inherited,
-        nowMs: overrides?.clock?.now(),
+        ...(nowMs !== undefined ? { nowMs } : {}),
       });
       await manager.saveCursor(event.sessionID, result.cursor);
     });
@@ -197,7 +198,7 @@ export function createCairnPlugin(
         store,
         summarizer,
         pluginOptions,
-        clock: overrides?.clock,
+        ...(overrides?.clock !== undefined ? { clock: overrides.clock } : {}),
         fetchTrailingAssistantText: createTrailingAssistantFetcher(ctx),
         resolveParentSessionId: createParentSessionResolver(ctx),
       });
