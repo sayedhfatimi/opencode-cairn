@@ -1,12 +1,15 @@
 import { Plugin } from "@opencode/plugin";
-import type { Context } from "@opencode/plugin/promise/plugin";
 import {
   type Clock,
-  CONTROLLER_MODES,
-  isOneOf,
   resolveZone4NudgeThreshold,
 } from "@sayedhfatimi/cairn/core";
 import { executeCairnCommand } from "./commands.js";
+import { parsePluginOptions } from "./config.js";
+import {
+  createOpenCodeTextGenerator,
+  createParentSessionResolver,
+  createTrailingAssistantFetcher,
+} from "./host-adapters.js";
 import {
   estimateOpenCodeMessagesTokens,
   isCairnControlMessage,
@@ -16,12 +19,8 @@ import {
   projectInheritedParentContext,
   projectOpenCodeContext,
 } from "./projector.js";
-import { OpenCodeSummarizer, type TextGenerator } from "./provider-bridge.js";
-import {
-  CairnSessionManager,
-  type ParentSessionResolver,
-  type TrailingAssistantFetcher,
-} from "./session-manager.js";
+import { OpenCodeSummarizer } from "./provider-bridge.js";
+import { CairnSessionManager } from "./session-manager.js";
 import { OpenCodeStorageSessionStore } from "./storage-store.js";
 import {
   filterEventToolsForControllerMode,
@@ -31,121 +30,8 @@ import {
   CAIRN_CONTROL_METADATA_KEY,
   CAIRN_SYSTEM_METADATA_KEY,
   type CairnPluginOptions,
-  INHERIT_PARENT_CONTEXT_MODES,
 } from "./types.js";
 import { renderCairnSystemPartsFromSnapshot } from "./zone-render.js";
-
-function parsePluginOptions(raw: unknown): CairnPluginOptions {
-  if (raw === null || raw === undefined || typeof raw !== "object") {
-    return {};
-  }
-  const obj = raw as Record<string, unknown>;
-  const sanitized: Record<string, unknown> = { ...obj };
-  if (
-    obj.controllerMode !== undefined &&
-    !isOneOf(CONTROLLER_MODES, obj.controllerMode)
-  ) {
-    delete sanitized.controllerMode;
-  }
-  if (
-    obj.inheritParentContext !== undefined &&
-    !isOneOf(INHERIT_PARENT_CONTEXT_MODES, obj.inheritParentContext)
-  ) {
-    delete sanitized.inheritParentContext;
-  }
-  return sanitized as CairnPluginOptions;
-}
-
-function createOpenCodeTextGenerator(
-  ctx: Context,
-  options: CairnPluginOptions,
-): TextGenerator | undefined {
-  if (options.summarizerModel === undefined) {
-    return undefined;
-  }
-  const model = options.summarizerModel;
-  return async ({ prompt, system }) => {
-    // ExperimentalGenerateTextInput accepts `{ model, prompt }`; prepend system directives
-    // cleanly into `prompt` so summarizer instructions are never dropped.
-    const combinedPrompt =
-      system !== undefined && system.trim().length > 0
-        ? `${system.trim()}\n\n${prompt}`
-        : prompt;
-    const res = await ctx.experimental.generate.text({
-      model: model as unknown as Parameters<
-        typeof ctx.experimental.generate.text
-      >[0]["model"],
-      prompt: combinedPrompt,
-    });
-    return typeof res === "string"
-      ? res
-      : ((res as { readonly text?: string }).text ?? "");
-  };
-}
-
-function createTrailingAssistantFetcher(
-  ctx: Context,
-): TrailingAssistantFetcher {
-  return async (sessionID: string): Promise<string | null> => {
-    const contextFn = (
-      ctx.session as {
-        readonly context?: (input: {
-          readonly sessionID: string;
-        }) => Promise<readonly unknown[]>;
-      }
-    ).context;
-    if (typeof contextFn !== "function") {
-      return null;
-    }
-    const messages = await contextFn({ sessionID });
-    for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
-      const msg = messages[idx] as {
-        readonly type?: unknown;
-        readonly content?: readonly {
-          readonly type?: unknown;
-          readonly text?: unknown;
-        }[];
-      };
-      if (msg?.type === "user") {
-        // Reached the latest user prompt without finding a newer assistant reply
-        return null;
-      }
-      if (msg?.type === "assistant" && Array.isArray(msg.content)) {
-        const textParts = msg.content
-          .filter(
-            (p) =>
-              p?.type === "text" &&
-              typeof p.text === "string" &&
-              p.text.trim().length > 0,
-          )
-          .map((p) => p.text as string);
-        if (textParts.length > 0) {
-          return textParts.join("\n");
-        }
-      }
-    }
-    return null;
-  };
-}
-
-function createParentSessionResolver(ctx: Context): ParentSessionResolver {
-  return async (sessionID: string): Promise<string | null> => {
-    const getFn = (
-      ctx.session as {
-        readonly get?: (input: {
-          readonly sessionID: string;
-        }) => Promise<{ readonly parentID?: unknown } | null | undefined>;
-      }
-    ).get;
-    if (typeof getFn !== "function") {
-      return null;
-    }
-    const info = await getFn({ sessionID });
-    return typeof info?.parentID === "string" && info.parentID.trim().length > 0
-      ? info.parentID
-      : null;
-  };
-}
 
 export interface CreateCairnPluginOptions {
   readonly clock?: Clock;
