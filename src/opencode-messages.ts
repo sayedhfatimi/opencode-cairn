@@ -202,6 +202,112 @@ export function snapToAtomicBoundary(
   return start;
 }
 
+type OpenCodeAssistantMessage = Extract<
+  SessionRequestMessage,
+  { readonly role: "assistant" }
+>;
+type OpenCodeToolCallPart = Extract<
+  OpenCodeAssistantMessage["content"][number],
+  { readonly type: "tool-call" }
+>;
+type OpenCodeToolMessage = Extract<
+  SessionRequestMessage,
+  { readonly role: "tool" }
+>;
+type OpenCodeToolResultPart = Extract<
+  OpenCodeToolMessage["content"][number],
+  { readonly type: "tool-result" }
+>;
+
+function toToolResultBlock(part: OpenCodeToolResultPart): ToolResultBlock {
+  const serialized = serializeToolResultValue(part.result);
+  return {
+    kind: "tool_result",
+    toolCallId: asToolCallId(toCairnToolCallIdSegment(part.id)),
+    content: serialized.length > 0 ? serialized : "(empty tool output)",
+    ...(isErrorToolResult(part.result) ? { isError: true } : {}),
+  };
+}
+
+/**
+ * Scans the `tool` messages (skipping control markers) that follow the assistant message
+ * at `assistantIndex`, keyed by raw OpenCode tool-call id (a later result wins).
+ * `endIndex` is the first message after them.
+ */
+function collectFollowingToolResults(
+  messages: readonly SessionRequestMessage[],
+  assistantIndex: number,
+): {
+  readonly resultsById: ReadonlyMap<string, ToolResultBlock>;
+  readonly hasRunningResult: boolean;
+  readonly endIndex: number;
+} {
+  const resultsById = new Map<string, ToolResultBlock>();
+  let hasRunningResult = false;
+  let j = assistantIndex + 1;
+  while (j < messages.length) {
+    const candidate = messages[j];
+    if (candidate === undefined) break;
+    if (isOpenCodeControlMarker(candidate)) {
+      j += 1;
+      continue;
+    }
+    if (candidate.role !== "tool") break;
+    for (const part of candidate.content) {
+      if (part.type === "tool-result") {
+        if (isRunningToolPart(part)) {
+          hasRunningResult = true;
+          continue;
+        }
+        resultsById.set(part.id, toToolResultBlock(part));
+      }
+    }
+    j += 1;
+  }
+  return { resultsById, hasRunningResult, endIndex: j };
+}
+
+/**
+ * Pairs each tool call with its result in call order, skipping calls without a result and
+ * repeats of a sanitised call id; a call's `providerMetadata` (or `native`) object is kept.
+ */
+function buildToolExchangeBlocks(
+  toolCalls: readonly OpenCodeToolCallPart[],
+  resultsById: ReadonlyMap<string, ToolResultBlock>,
+): {
+  readonly toolUses: ToolUseBlock[];
+  readonly toolResults: ToolResultBlock[];
+} {
+  const toolUses: ToolUseBlock[] = [];
+  const toolResults: ToolResultBlock[] = [];
+  const seenCallIds = new Set<string>();
+  for (const call of toolCalls) {
+    const resultBlock = resultsById.get(call.id);
+    if (resultBlock === undefined) continue;
+    const sanitizedCallId = String(resultBlock.toolCallId);
+    if (seenCallIds.has(sanitizedCallId)) continue;
+    seenCallIds.add(sanitizedCallId);
+    const meta =
+      (
+        call as {
+          readonly providerMetadata?: unknown;
+          readonly native?: unknown;
+        }
+      ).providerMetadata ?? (call as { readonly native?: unknown }).native;
+    toolUses.push({
+      kind: "tool_use",
+      toolCallId: resultBlock.toolCallId,
+      name: call.name,
+      input: call.input,
+      ...(meta !== null && typeof meta === "object"
+        ? { providerMetadata: meta as Readonly<Record<string, unknown>> }
+        : {}),
+    });
+    toolResults.push(resultBlock);
+  }
+  return { toolUses, toolResults };
+}
+
 /**
  * Converts a slice of OpenCode messages into cairn AtomicTurnGroups, pairing assistant
  * tool-call messages with their immediately following tool-result messages 1-to-1.
@@ -225,6 +331,15 @@ export function convertOpenCodeMessagesToTurns(
     turnSeq += 1;
     return formatOpenCodeTurnId(turnSeq, msgIndex);
   };
+  const pushTextTurn = (
+    kind: "user_turn" | "assistant_turn",
+    msgIndex: number,
+    content: TextBlock[],
+  ): void => {
+    if (content.length === 0) return;
+    turns.push({ kind, turnId: allocTurnId(msgIndex), content, timestamp: ts });
+    ts += 1;
+  };
 
   while (i < messages.length) {
     const msg = messages[i];
@@ -236,126 +351,44 @@ export function convertOpenCodeMessagesToTurns(
     }
 
     if (msg.role === "user") {
-      const content = extractTextBlocks(msg);
-      if (content.length > 0) {
-        turns.push({
-          kind: "user_turn",
-          turnId: allocTurnId(i),
-          content,
-          timestamp: ts,
-        });
-        ts += 1;
-      }
+      pushTextTurn("user_turn", i, extractTextBlocks(msg));
       i += 1;
       continue;
     }
 
     if (msg.role === "assistant") {
       const toolCalls = msg.content.filter(
-        (part) => part.type === "tool-call" && !isProviderExecutedCall(part),
+        (part): part is OpenCodeToolCallPart =>
+          part.type === "tool-call" && !isProviderExecutedCall(part),
       );
       if (toolCalls.length === 0) {
-        const content = extractTextBlocks(msg);
-        if (content.length > 0) {
-          turns.push({
-            kind: "assistant_turn",
-            turnId: allocTurnId(i),
-            content,
-            timestamp: ts,
-          });
-          ts += 1;
-        }
+        pushTextTurn("assistant_turn", i, extractTextBlocks(msg));
         i += 1;
         continue;
       }
 
-      const toolResultsById = new Map<string, ToolResultBlock>();
-      let hasRunningToolResult = false;
-      let j = i + 1;
-      while (j < messages.length) {
-        const candidate = messages[j];
-        if (candidate === undefined) break;
-        if (isOpenCodeControlMarker(candidate)) {
-          j += 1;
-          continue;
-        }
-        if (candidate.role !== "tool") break;
-        for (const part of candidate.content) {
-          if (part.type === "tool-result") {
-            if (isRunningToolPart(part)) {
-              hasRunningToolResult = true;
-              continue;
-            }
-            const sanitizedId = toCairnToolCallIdSegment(part.id);
-            const serialized = serializeToolResultValue(part.result);
-            toolResultsById.set(part.id, {
-              kind: "tool_result",
-              toolCallId: asToolCallId(sanitizedId),
-              content:
-                serialized.length > 0 ? serialized : "(empty tool output)",
-              ...(isErrorToolResult(part.result) ? { isError: true } : {}),
-            });
-          }
-        }
-        j += 1;
-      }
-
+      const { resultsById, hasRunningResult, endIndex } =
+        collectFollowingToolResults(messages, i);
       const allPaired =
-        !hasRunningToolResult &&
-        toolCalls.every(
-          (tc) => tc.type === "tool-call" && toolResultsById.has(tc.id),
-        );
+        !hasRunningResult &&
+        toolCalls.every((call) => resultsById.has(call.id));
       if (!allPaired) {
         // Only wait when at the tail of the message list (tool execution still in flight).
         // If subsequent messages already arrived, treat the orphaned call as aborted so
         // syncedMessageCount never wedges permanently.
-        if (j >= messages.length) {
+        if (endIndex >= messages.length) {
           break;
         }
-        const preamble = extractTextBlocks(msg);
-        if (preamble.length > 0) {
-          turns.push({
-            kind: "assistant_turn",
-            turnId: allocTurnId(i),
-            content: preamble,
-            timestamp: ts,
-          });
-          ts += 1;
-        }
-        i = j;
+        pushTextTurn("assistant_turn", i, extractTextBlocks(msg));
+        i = endIndex;
         continue;
       }
 
       const preamble = extractTextBlocks(msg);
-      const toolUses: ToolUseBlock[] = [];
-      const toolResults: ToolResultBlock[] = [];
-      const seenCallIds = new Set<string>();
-      for (const tc of toolCalls) {
-        if (tc.type !== "tool-call") continue;
-        const resultBlock = toolResultsById.get(tc.id);
-        if (resultBlock === undefined) continue;
-        const sanitizedCallId = String(resultBlock.toolCallId);
-        if (seenCallIds.has(sanitizedCallId)) continue;
-        seenCallIds.add(sanitizedCallId);
-        const meta =
-          (
-            tc as {
-              readonly providerMetadata?: unknown;
-              readonly native?: unknown;
-            }
-          ).providerMetadata ?? (tc as { readonly native?: unknown }).native;
-        toolUses.push({
-          kind: "tool_use",
-          toolCallId: resultBlock.toolCallId,
-          name: tc.name,
-          input: tc.input,
-          ...(meta !== null && typeof meta === "object"
-            ? { providerMetadata: meta as Readonly<Record<string, unknown>> }
-            : {}),
-        });
-        toolResults.push(resultBlock);
-      }
-
+      const { toolUses, toolResults } = buildToolExchangeBlocks(
+        toolCalls,
+        resultsById,
+      );
       if (toolUses.length > 0) {
         turns.push({
           kind: "tool_exchange",
@@ -367,7 +400,7 @@ export function convertOpenCodeMessagesToTurns(
         });
         ts += 1;
       }
-      i = j;
+      i = endIndex;
       continue;
     }
 
