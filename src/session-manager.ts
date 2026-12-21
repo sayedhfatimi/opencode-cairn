@@ -54,6 +54,34 @@ export type ParentSessionResolver = (
 
 const MAX_ANCESTOR_DEPTH = 8;
 
+/** The resolved-parent cache holds this many entries per cached session. */
+const PARENT_ID_CACHE_SIZE_FACTOR = 4;
+
+/** Drops the least recently inserted entry once `map` holds `maxSize` entries. */
+function evictOldestWhenFull<K, V>(map: Map<K, V>, maxSize: number): void {
+  if (map.size >= maxSize) {
+    const oldest = map.keys().next();
+    if (!oldest.done) {
+      map.delete(oldest.value);
+    }
+  }
+}
+
+/** Sets `key` as the most recent entry of a bounded LRU map, evicting the oldest when full. */
+function setBoundedLru<K, V>(
+  map: Map<K, V>,
+  key: K,
+  value: V,
+  maxSize: number,
+): void {
+  if (map.has(key)) {
+    map.delete(key);
+  } else {
+    evictOldestWhenFull(map, maxSize);
+  }
+  map.set(key, value);
+}
+
 export interface SessionManagerOptions {
   readonly store: OpenCodeStorageSessionStore;
   readonly summarizer: SummarizationPort;
@@ -111,15 +139,7 @@ export class CairnSessionManager {
     sessionID: string,
     session: ContextSession<RequestProjection>,
   ): void {
-    if (this.sessions.has(sessionID)) {
-      this.sessions.delete(sessionID);
-    } else if (this.sessions.size >= this.maxCachedSessions) {
-      const oldest = this.sessions.keys().next().value;
-      if (oldest !== undefined) {
-        this.sessions.delete(oldest);
-      }
-    }
-    this.sessions.set(sessionID, session);
+    setBoundedLru(this.sessions, sessionID, session, this.maxCachedSessions);
   }
 
   private buildProvider(modelId: string): OpenCodeProviderAdapter {
@@ -170,15 +190,12 @@ export class CairnSessionManager {
     sessionID: string,
     messages: readonly SessionRequestMessage[],
   ): void {
-    if (this.observedMessages.has(sessionID)) {
-      this.observedMessages.delete(sessionID);
-    } else if (this.observedMessages.size >= this.maxCachedSessions) {
-      const oldest = this.observedMessages.keys().next().value;
-      if (oldest !== undefined) {
-        this.observedMessages.delete(oldest);
-      }
-    }
-    this.observedMessages.set(sessionID, messages.slice());
+    setBoundedLru(
+      this.observedMessages,
+      sessionID,
+      messages.slice(),
+      this.maxCachedSessions,
+    );
   }
 
   private async lookupParentSessionId(
@@ -203,12 +220,11 @@ export class CairnSessionManager {
       // Do not cache transient resolver failures so inheritance recovers on subsequent calls.
       return null;
     }
-    if (this.parentIdCache.size >= this.maxCachedSessions * 4) {
-      const oldest = this.parentIdCache.keys().next().value;
-      if (oldest !== undefined) {
-        this.parentIdCache.delete(oldest);
-      }
-    }
+    // Not a touch: a concurrent lookup may have cached this id meanwhile.
+    evictOldestWhenFull(
+      this.parentIdCache,
+      this.maxCachedSessions * PARENT_ID_CACHE_SIZE_FACTOR,
+    );
     this.parentIdCache.set(sessionID, parentId);
     return parentId;
   }
