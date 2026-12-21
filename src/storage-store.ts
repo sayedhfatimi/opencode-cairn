@@ -44,8 +44,9 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     return `${SNAPSHOT_KEY_PREFIX}${sessionId}`;
   }
 
-  private cursorKey(sessionId: string): string {
-    return `${CURSOR_KEY_PREFIX}${sessionId}`;
+  /** Cursors are keyed by the raw OpenCode sessionID (not the sanitised cairn SessionId). */
+  private cursorKey(sessionID: string): string {
+    return `${CURSOR_KEY_PREFIX}${sessionID}`;
   }
 
   async exists(sessionId: SessionId): Promise<boolean> {
@@ -123,8 +124,8 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     });
   }
 
-  async loadCursor(sessionId: string): Promise<OpenCodeSessionCursor> {
-    const raw = await this.storage.get(this.cursorKey(sessionId));
+  async loadCursor(sessionID: string): Promise<OpenCodeSessionCursor> {
+    const raw = await this.storage.get(this.cursorKey(sessionID));
     if (raw === undefined || raw === null || typeof raw !== "object") {
       return { ...INITIAL_CURSOR };
     }
@@ -160,10 +161,10 @@ export class OpenCodeStorageSessionStore implements SessionStore {
   }
 
   async saveCursor(
-    sessionId: string,
+    sessionID: string,
     cursor: OpenCodeSessionCursor,
   ): Promise<void> {
-    const key = this.cursorKey(sessionId);
+    const key = this.cursorKey(sessionID);
     await this.writeLocks.run(key, async () => {
       await this.storage.set(key, cursor);
     });
@@ -173,15 +174,15 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     sessionId: SessionId,
     rawSessionID?: string,
   ): Promise<void> {
-    const cursorId = rawSessionID ?? String(sessionId);
+    const cursorSessionID = rawSessionID ?? String(sessionId);
     await this.writeLocks.run(this.streamKey(sessionId), async () => {
       await this.storage.remove(this.streamKey(sessionId));
     });
     await this.writeLocks.run(this.snapshotKey(sessionId), async () => {
       await this.storage.remove(this.snapshotKey(sessionId));
     });
-    await this.writeLocks.run(this.cursorKey(cursorId), async () => {
-      await this.storage.remove(this.cursorKey(cursorId));
+    await this.writeLocks.run(this.cursorKey(cursorSessionID), async () => {
+      await this.storage.remove(this.cursorKey(cursorSessionID));
     });
   }
 }
