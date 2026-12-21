@@ -133,17 +133,17 @@ If a worker attempt fails verification (tests fail, wrong design, tool loop), th
 - **Automatic read-only parent → child inheritance (`inheritParentContext: "readonly"`, default):** When OpenCode spawns a child subagent session (`parentID`) under an active `cairn` parent session, the child automatically sees the parent's Living Plan, Active Pins (consolidated and in-place), Lessons, and archived Task Stubs (`ArchiveRef`s) read-only — with zero child storage writes when idle, and preserved alongside the child's own `cairn` state if the child activates `cairn`. The child can also call `cairn_restore` read-only against ancestor `ArchiveRef`s (unrelated sessions are rejected). Set `"inheritParentContext": "off"` in `opencode.jsonc` to disable.
 - **Stage-1 `<background-result>` observation masking:** OpenCode delivers background subagent returns as synthetic `user` messages wrapped in `<background-result>...</background-result>`. Under `autoMask: true` (or `/cairn mask`), `opencode-cairn` classifies strict `<background-result>` envelopes for deterministic Stage-1 masking under `Stage1CacheEconomics`, reclaiming stale subagent bulk into restorable `ArchiveRef` placeholders while never masking human user turns or quoted text.
 
-### Optional: Autonomous / Reversible Controller Modes (Opt-In)
+### Controller Modes (`autonomous` Default, `reversible`, `human`)
 
-By default (`controllerMode: "human"`), only the human or external orchestrator closes tasks and promotes pins, and `opencode-cairn` strips all controller-tier tools from `event.tools` so Zone 1 adds zero extra tool-schema tokens. Opt in per session or in `opencode.jsonc`:
+By default (`controllerMode: "autonomous"`), the model manages its own context hygiene at task boundaries using `[MODEL]`-tagged pins and lossless task closes, assisted by a KV-cache-safe in-loop Zone 4 pressure nudge when active working tokens reach `budget.zone4NudgeThreshold` (defaults to **75% of `compactionThreshold`**, i.e. `36,000` tokens; set `0` to disable). Switch modes per session or in `opencode.jsonc`:
 
 ```text
+/cairn controller autonomous   # default: cairn_close_task, cairn_abandon_task, and [MODEL] pin tools
 /cairn controller reversible   # exposes cairn_close_task & cairn_abandon_task (lossless/reversible only)
-/cairn controller autonomous   # also exposes cairn_pin, cairn_unpin, cairn_supersede_pin ([MODEL]-tagged)
-/cairn controller human        # restores default human-only control (zero extra tool schemas)
+/cairn controller human        # strict human-only control (strips controller tools; zero extra Zone 1 schemas)
 ```
 
-Even in `"autonomous"` mode, core `cairn` strictly forbids `model_autonomous` from unpinning or superseding human-authored Pins (`/cairn pin` or `/cairn approve`), and tags model-authored pins and stubs with `[MODEL]`.
+Even in `"autonomous"` mode, core `cairn` strictly forbids `model_autonomous` from unpinning or superseding human-authored Pins (`/cairn pin` or `/cairn approve`), and tags model-authored pins and stubs with `[MODEL]`. Zone 4 pressure nudges never fire in `"human"` mode.
 
 ### Optional: Provisional mode for looser collaboration
 
@@ -174,29 +174,29 @@ Switch back to `"strict"` anytime with `/cairn mode strict`.
 
 ## Command Reference (`/cairn`)
 
-| Command                                             | Description                                                                                   |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `/cairn` or `/cairn inspect`                        | Show full session HUD (Living Plan, Pins, Lessons, Stubs, Proposals, pruned count, prefix FP) |
-| `/cairn help`                                       | Print command summary                                                                         |
-| `/cairn plan <text>`                                | Create or update the Zone 2 Living Plan                                                       |
-| `/cairn pin <text>`                                 | Record an authoritative verbatim Pin in-place in Zone 4 (promotes to Zone 3 on close)         |
-| `/cairn unpin <pinId>`                              | Deactivate an existing Pin                                                                    |
-| `/cairn lesson <text>`                              | Record a durable cross-task Lesson (enforces `budget.lessonsCap`)                             |
-| `/cairn close <stub>`                               | Zero-summarization task-boundary prune: promotes mid-task Pins to Zone 3, resets Zone 4       |
-| `/cairn abandon <stub>`                             | Mark the active task abandoned and reset Zone 4                                               |
-| `/cairn restore <cairn://...>`                      | Restore an archived task, turn, or masked tool output into Zone 4                             |
-| `/cairn approve <proposalId>`                       | Promote a pending model proposal to authoritative state                                       |
-| `/cairn reject <proposalId>`                        | Reject a pending model proposal                                                               |
-| `/cairn mask`                                       | Manually run Stage-1 deterministic batch masking on older large tool outputs                  |
-| `/cairn mode <strict\|provisional>`                 | Switch epistemic approval mode                                                                |
-| `/cairn controller <human\|reversible\|autonomous>` | Switch opt-in controller authority mode (dynamically filters `event.tools` in Zone 1)         |
-| `/cairn cold-cache <advisory\|confirm>`             | Switch cold-cache resume guardrail mode                                                       |
-| `/cairn ack`                                        | Acknowledge a cold-cache confirmation prompt for the next turn                                |
-| `/cairn reset`                                      | Clear `cairn` state for the current OpenCode session (leaves OpenCode history untouched)      |
+| Command                                             | Description                                                                                            |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `/cairn` or `/cairn inspect`                        | Show full session HUD (Living Plan, Pins, Lessons, Stubs, Proposals, pruned count, prefix FP)          |
+| `/cairn help`                                       | Print command summary                                                                                  |
+| `/cairn plan <text>`                                | Create or update the Zone 2 Living Plan                                                                |
+| `/cairn pin <text>`                                 | Record an authoritative verbatim Pin in-place in Zone 4 (promotes to Zone 3 on close)                  |
+| `/cairn unpin <pinId>`                              | Deactivate an existing Pin                                                                             |
+| `/cairn lesson <text>`                              | Record a durable cross-task Lesson (enforces `budget.lessonsCap`)                                      |
+| `/cairn close <stub>`                               | Zero-summarization task-boundary prune: promotes mid-task Pins to Zone 3, resets Zone 4                |
+| `/cairn abandon <stub>`                             | Mark the active task abandoned and reset Zone 4                                                        |
+| `/cairn restore <cairn://...>`                      | Restore an archived task, turn, or masked tool output into Zone 4                                      |
+| `/cairn approve <proposalId>`                       | Promote a pending model proposal to authoritative state                                                |
+| `/cairn reject <proposalId>`                        | Reject a pending model proposal                                                                        |
+| `/cairn mask`                                       | Manually run Stage-1 deterministic batch masking on older large tool outputs                           |
+| `/cairn mode <strict\|provisional>`                 | Switch epistemic approval mode                                                                         |
+| `/cairn controller <human\|reversible\|autonomous>` | Switch controller authority mode (`"autonomous"` default; dynamically filters `event.tools` in Zone 1) |
+| `/cairn cold-cache <advisory\|confirm>`             | Switch cold-cache resume guardrail mode                                                                |
+| `/cairn ack`                                        | Acknowledge a cold-cache confirmation prompt for the next turn                                         |
+| `/cairn reset`                                      | Clear `cairn` state for the current OpenCode session (leaves OpenCode history untouched)               |
 
 ## Model-Callable Tools
 
-`opencode-cairn` exposes five core tools by default (`controllerMode: "human"`), and dynamically reveals up to five opt-in controller tools in `event.tools` when `"reversible"` or `"autonomous"` mode is active:
+`opencode-cairn` exposes five core tools in all modes, and dynamically includes up to five controller tools in `event.tools` (all five active by default in `controllerMode: "autonomous"`; stripped cleanly in `"human"` mode for zero extra Zone 1 tool-schema tokens):
 
 | Tool                        | Mode Required                | Authority                           | Purpose                                                                                      |
 | --------------------------- | ---------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -223,7 +223,7 @@ Switch back to `"strict"` anytime with `/cairn mode strict`.
       "package": "@sayedhfatimi/opencode-cairn",
       "options": {
         "approvalMode": "strict",
-        "controllerMode": "human",
+        "controllerMode": "autonomous",
         "inheritParentContext": "readonly",
         "coldCacheMode": "advisory",
         "autoMask": true,
@@ -233,6 +233,7 @@ Switch back to `"strict"` anytime with `/cairn mode strict`.
         "setCacheAffinity": false,
         "budget": {
           "compactionThreshold": 48000,
+          "zone4NudgeThreshold": 36000,
           "maskRecencyTurns": 2,
           "minMaskTargetTokens": 400,
           "minReclaimTokens": 2000
@@ -243,19 +244,19 @@ Switch back to `"strict"` anytime with `/cairn mode strict`.
 }
 ```
 
-| Option                 | Default          | Description                                                                                                                                                                                                                                                                                   |
-| ---------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `approvalMode`         | `"strict"`       | `"strict"` hides pending model proposals from prompts until approved; `"provisional"` renders them in Zone 4 marked `[PROVISIONAL — UNAPPROVED]`                                                                                                                                              |
-| `controllerMode`       | `"human"`        | `"human"` strips all controller-tier tools from `event.tools` (zero extra Zone 1 tokens); `"reversible"` exposes `cairn_close_task` & `cairn_abandon_task`; `"autonomous"` also exposes `[MODEL]`-tagged `cairn_pin` / `cairn_unpin` / `cairn_supersede_pin` (strictly protecting human Pins) |
-| `inheritParentContext` | `"readonly"`     | `"readonly"` automatically injects an active parent session's Zones 2–3 read-only into child subagent sessions and allows read-only `cairn_restore` against ancestor `ArchiveRef`s (zero-harm when parent is idle); `"off"` disables inheritance                                              |
-| `coldCacheMode`        | `"advisory"`     | `"advisory"` emits a non-blocking notice after `idle > cacheTTL`; `"confirm"` surfaces a confirmation notice requesting `/cairn ack` or `/cairn close` while preserving Zones 2–3 and Stage-1 masks                                                                                           |
-| `autoMask`             | `true`           | Automatically run Stage-1 deterministic batch masking when Zone 4 exceeds `budget.compactionThreshold`                                                                                                                                                                                        |
-| `zone23Placement`      | `"auto"`         | `"auto"` appends Zones 2–3 to `event.system` on Anthropic/OpenAI and prepends them to `event.messages[0]` on `google`/`google-vertex` so Gemini's implicit cache keeps Zone 1 (`systemInstruction`) 100% immutable across closes. Can be forced to `"system"` or `"leading-message"`          |
-| `defaultContextWindow` | `200000`         | Fallback context window budget (tokens)                                                                                                                                                                                                                                                       |
-| `defaultCacheTTLMs`    | `300000`         | Provider prompt-cache TTL in ms (default 5 min) used for cold-cache detection                                                                                                                                                                                                                 |
-| `setCacheAffinity`     | `false`          | Opt-in `promptCacheKey` injection on OpenAI models (OpenCode already manages session affinity natively)                                                                                                                                                                                       |
-| `summarizerModel`      | `undefined`      | Optional `{ providerID, id }` model ref for LLM-backed Stage-2 compaction & pin consolidation via OpenCode's stateless text generator                                                                                                                                                         |
-| `budget`               | `cairn` defaults | Partial `BudgetConfig` overrides (`compactionThreshold`, `maskRecencyTurns`, `minMaskTargetTokens`, `minReclaimTokens`, `lessonsCap`, `pinsSoftCap`, `minWorkingHeadroom`, `coldCacheThresholdTokens`)                                                                                        |
+| Option                 | Default          | Description                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `approvalMode`         | `"strict"`       | `"strict"` hides pending model proposals from prompts until approved; `"provisional"` renders them in Zone 4 marked `[PROVISIONAL — UNAPPROVED]`                                                                                                                                                                                                                         |
+| `controllerMode`       | `"autonomous"`   | `"autonomous"` (default) exposes `cairn_close_task`, `cairn_abandon_task`, and `[MODEL]`-tagged `cairn_pin` / `cairn_unpin` / `cairn_supersede_pin` (strictly protecting human Pins) with KV-cache-safe Zone 4 pressure nudges; `"reversible"` exposes only task-closing tools; `"human"` strips all controller-tier tools from `event.tools` (zero extra Zone 1 tokens) |
+| `inheritParentContext` | `"readonly"`     | `"readonly"` automatically injects an active parent session's Zones 2–3 read-only into child subagent sessions and allows read-only `cairn_restore` against ancestor `ArchiveRef`s (zero-harm when parent is idle); `"off"` disables inheritance                                                                                                                         |
+| `coldCacheMode`        | `"advisory"`     | `"advisory"` emits a non-blocking notice after `idle > cacheTTL`; `"confirm"` surfaces a confirmation notice requesting `/cairn ack` or `/cairn close` while preserving Zones 2–3 and Stage-1 masks                                                                                                                                                                      |
+| `autoMask`             | `true`           | Automatically run Stage-1 deterministic batch masking when Zone 4 exceeds `budget.compactionThreshold`                                                                                                                                                                                                                                                                   |
+| `zone23Placement`      | `"auto"`         | `"auto"` appends Zones 2–3 to `event.system` on Anthropic/OpenAI and prepends them to `event.messages[0]` on `google`/`google-vertex` so Gemini's implicit cache keeps Zone 1 (`systemInstruction`) 100% immutable across closes. Can be forced to `"system"` or `"leading-message"`                                                                                     |
+| `defaultContextWindow` | `200000`         | Fallback context window budget (tokens)                                                                                                                                                                                                                                                                                                                                  |
+| `defaultCacheTTLMs`    | `300000`         | Provider prompt-cache TTL in ms (default 5 min) used for cold-cache detection                                                                                                                                                                                                                                                                                            |
+| `setCacheAffinity`     | `false`          | Opt-in `promptCacheKey` injection on OpenAI models (OpenCode already manages session affinity natively)                                                                                                                                                                                                                                                                  |
+| `summarizerModel`      | `undefined`      | Optional `{ providerID, id }` model ref for LLM-backed Stage-2 compaction & pin consolidation via OpenCode's stateless text generator                                                                                                                                                                                                                                    |
+| `budget`               | `cairn` defaults | Partial `BudgetConfig` overrides (`compactionThreshold`, `zone4NudgeThreshold` — defaults to 75% of `compactionThreshold` = `36000`, set `0` to disable — `maskRecencyTurns`, `minMaskTargetTokens`, `minReclaimTokens`, `lessonsCap`, `pinsSoftCap`, `minWorkingHeadroom`, `coldCacheThresholdTokens`)                                                                  |
 
 ---
 
