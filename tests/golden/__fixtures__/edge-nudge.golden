@@ -1,0 +1,641 @@
+[
+  {
+    "step": "nudge on a string tool result",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Single long turn."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-string-0",
+              "name": "read",
+              "input": {
+                "i": 0
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-string-0",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-string-1",
+              "name": "read",
+              "input": {
+                "i": 1
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-string-1",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-string-2",
+              "name": "read",
+              "input": {
+                "i": 2
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-string-2",
+              "name": "read",
+              "result": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy raw\n\n<cairn_advisory>\nContext window management (autonomous mode): Zone 4 working context has reached the 40-token threshold (compaction threshold: 48000). At the end of a self-contained phase or before starting a new phase, save durable cross-phase facts or contracts with cairn_pin (or update/remove rolling status pins with cairn_supersede_pin / cairn_unpin instead of stacking duplicates) and call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore). (In a long single-turn investigation or subagent run, you can call cairn_close_task after completing an evidence-gathering or research sub-phase — you stay in the same turn with a clean window while pinned findings remain in Zone 3.)\n</cairn_advisory>"
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "nudge on a error tool result",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Single long turn."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-error-0",
+              "name": "read",
+              "input": {
+                "i": 0
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-error-0",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-error-1",
+              "name": "read",
+              "input": {
+                "i": 1
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-error-1",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-error-2",
+              "name": "read",
+              "input": {
+                "i": 2
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-error-2",
+              "name": "read",
+              "result": {
+                "type": "error",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy failed\n\n<cairn_advisory>\nContext window management (autonomous mode): Zone 4 working context has reached the 40-token threshold (compaction threshold: 48000). At the end of a self-contained phase or before starting a new phase, save durable cross-phase facts or contracts with cairn_pin (or update/remove rolling status pins with cairn_supersede_pin / cairn_unpin instead of stacking duplicates) and call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore). (In a long single-turn investigation or subagent run, you can call cairn_close_task after completing an evidence-gathering or research sub-phase — you stay in the same turn with a clean window while pinned findings remain in Zone 3.)\n</cairn_advisory>"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "nudge on a content tool result",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Single long turn."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-content-0",
+              "name": "read",
+              "input": {
+                "i": 0
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-content-0",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-content-1",
+              "name": "read",
+              "input": {
+                "i": 1
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-content-1",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-content-2",
+              "name": "read",
+              "input": {
+                "i": 2
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-content-2",
+              "name": "read",
+              "result": {
+                "type": "content",
+                "value": [
+                  {
+                    "type": "text",
+                    "text": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<cairn_advisory>\nContext window management (autonomous mode): Zone 4 working context has reached the 40-token threshold (compaction threshold: 48000). At the end of a self-contained phase or before starting a new phase, save durable cross-phase facts or contracts with cairn_pin (or update/remove rolling status pins with cairn_supersede_pin / cairn_unpin instead of stacking duplicates) and call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore). (In a long single-turn investigation or subagent run, you can call cairn_close_task after completing an evidence-gathering or research sub-phase — you stay in the same turn with a clean window while pinned findings remain in Zone 3.)\n</cairn_advisory>"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "nudge on a json tool result",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Single long turn."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-json-0",
+              "name": "read",
+              "input": {
+                "i": 0
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-json-0",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-json-1",
+              "name": "read",
+              "input": {
+                "i": 1
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-json-1",
+              "name": "read",
+              "result": {
+                "type": "text",
+                "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Calling read"
+            },
+            {
+              "type": "tool-call",
+              "id": "call-json-2",
+              "name": "read",
+              "input": {
+                "i": 2
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-json-2",
+              "name": "read",
+              "result": {
+                "type": "json",
+                "value": {
+                  "long": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "autonomous nudge",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Long prompt yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+            },
+            {
+              "type": "text",
+              "text": "<cairn_advisory>\nContext window management (autonomous mode): Zone 4 working context has reached the 40-token threshold (compaction threshold: 48000). At the end of a self-contained phase or before starting a new phase, save durable cross-phase facts or contracts with cairn_pin (or update/remove rolling status pins with cairn_supersede_pin / cairn_unpin instead of stacking duplicates) and call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore).\n</cairn_advisory>"
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "/cairn controller reversible",
+    "output": "Controller mode set to \"reversible\"."
+  },
+  {
+    "step": "reversible context drops the cairn_pin nudge and re-anchors",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Long prompt yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Ok."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Another long prompt yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+            },
+            {
+              "type": "text",
+              "text": "<cairn_advisory>\nContext window management (reversible mode): Zone 4 working context has reached the 40-token threshold (compaction threshold: 48000). At the end of a self-contained phase or before starting a new phase, call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore).\n</cairn_advisory>"
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task"
+      ]
+    }
+  },
+  {
+    "step": "cursor",
+    "output": {
+      "activeTaskStartIndex": 0,
+      "syncedMessageCount": 3,
+      "lastObservedMessageCount": 3,
+      "nextTurnSeq": 3,
+      "turnSeqFloor": 0,
+      "pendingBoundaryAdvance": false,
+      "acknowledgeNextColdCache": false,
+      "lastModelId": "anthropic/claude-sonnet-5-5",
+      "nudgedTaskId": "task-mywpiww0-1-0zik0zj",
+      "nudgedMsgIndex": 2,
+      "nudgedMessage": "Context window management (reversible mode): Zone 4 working context has reached the 40-token threshold (compaction threshold: 48000). At the end of a self-contained phase or before starting a new phase, call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore)."
+    }
+  }
+]

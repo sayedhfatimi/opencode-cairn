@@ -1,0 +1,138 @@
+[
+  {
+    "step": "/cairn close",
+    "output": "Task completed (stub-mywpiww0-b-0zik0zj, ref: cairn://oc-gold-trailing/task-mywpiww0-1-0zik0zj, promoted 1 pin(s)). Zone 4 will prune on the next turn; active task is now task-mywpiww0-c-0zik0zj."
+  },
+  {
+    "step": "persisted events",
+    "output": [
+      {
+        "eventId": "ev-mywpiww0-2-0zik0zj",
+        "seq": 1,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SessionOpened",
+        "sessionId": "oc-gold-trailing",
+        "approvalMode": "strict",
+        "coldCacheMode": "advisory",
+        "controllerMode": "autonomous",
+        "budget": {
+          "outputReserve": 8192,
+          "lessonsCap": 1500,
+          "pinsSoftCap": 8000,
+          "minWorkingHeadroom": 16384,
+          "compactionThreshold": 48000,
+          "minReclaimTokens": 2000,
+          "maskRecencyTurns": 2,
+          "minMaskTargetTokens": 400,
+          "compactionKeepRecentTurns": 1,
+          "coldCacheThresholdTokens": 4000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-3-0zik0zj",
+        "seq": 2,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskStarted",
+        "taskId": "task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-5-0zik0zj",
+        "seq": 3,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "PinCreated",
+        "pinId": "pin-mywpiww0-4-0zik0zj",
+        "kind": "verbatim",
+        "content": "Trailing pin.",
+        "placement": "in-place",
+        "provenance": {
+          "sourceTaskId": "task-mywpiww0-1-0zik0zj"
+        },
+        "createdTaskId": "task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-6-0zik0zj",
+        "seq": 4,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "user_turn",
+          "turnId": "oc-t1-m0",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Do the thing."
+            }
+          ],
+          "timestamp": 1800000000000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-7-0zik0zj",
+        "seq": 5,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "RequestPreparedTelemetry",
+        "requestId": "req-mywpiww0-8-0zik0zj",
+        "modelId": "anthropic/claude-sonnet-5-5",
+        "prefixFingerprint": "a7c3b5027920e7c24be88ac6f8a36bc16b447e4129629fed939ed6f50f4eeeba"
+      },
+      {
+        "eventId": "ev-mywpiww0-9-0zik0zj",
+        "seq": 6,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "assistant_turn",
+          "turnId": "oc-t2-close-final",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Final reply line 1.\nFinal reply line 2."
+            }
+          ],
+          "timestamp": 1800000000000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-a-0zik0zj",
+        "seq": 7,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskClosed",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "outcome": "completed",
+        "stubId": "stub-mywpiww0-b-0zik0zj",
+        "stubLine": "Thing done",
+        "archiveRef": "cairn://oc-gold-trailing/task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-d-0zik0zj",
+        "seq": 8,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskStarted",
+        "taskId": "task-mywpiww0-c-0zik0zj",
+        "title": "Task 2"
+      }
+    ]
+  },
+  {
+    "step": "cursor",
+    "output": {
+      "activeTaskStartIndex": 1,
+      "syncedMessageCount": 1,
+      "lastObservedMessageCount": 1,
+      "nextTurnSeq": 2,
+      "turnSeqFloor": 0,
+      "lastModelId": "anthropic/claude-sonnet-5-5",
+      "pendingBoundaryAdvance": true
+    }
+  }
+]

@@ -1,0 +1,255 @@
+[
+  {
+    "step": "junk",
+    "output": {
+      "inspect": "cairn session: oc-gold-opts-junk (events=5, mode=provisional, controller=autonomous, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~2 working tok (compaction threshold 48000, nudge off) | idle 0s / 0s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: openai/gpt-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Options pin.",
+      "opened": {
+        "eventId": "ev-mywpiww0-2-0zik0zj",
+        "seq": 1,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SessionOpened",
+        "sessionId": "oc-gold-opts-junk",
+        "approvalMode": "provisional",
+        "coldCacheMode": "confirm",
+        "controllerMode": "autonomous",
+        "budget": {
+          "outputReserve": 8192,
+          "lessonsCap": 10,
+          "pinsSoftCap": 8000,
+          "minWorkingHeadroom": 16384,
+          "compactionThreshold": 48000,
+          "minReclaimTokens": 2000,
+          "maskRecencyTurns": 2,
+          "minMaskTargetTokens": 400,
+          "compactionKeepRecentTurns": 2,
+          "coldCacheThresholdTokens": 4000,
+          "zone4NudgeThreshold": 0
+        }
+      },
+      "promptCacheKey": "cairn:oc-gold-opts-junk",
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "array budget",
+    "output": {
+      "inspect": "cairn session: oc-gold-opts-array-budget (events=5, mode=strict, controller=reversible, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~2 working tok (compaction threshold 48000, nudge 36000) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: openai/gpt-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Options pin.",
+      "opened": {
+        "eventId": "ev-mywpiww0-2-0zik0zj",
+        "seq": 1,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SessionOpened",
+        "sessionId": "oc-gold-opts-array-budget",
+        "approvalMode": "strict",
+        "coldCacheMode": "advisory",
+        "controllerMode": "reversible",
+        "budget": {
+          "outputReserve": 8192,
+          "lessonsCap": 1500,
+          "pinsSoftCap": 8000,
+          "minWorkingHeadroom": 16384,
+          "compactionThreshold": 48000,
+          "minReclaimTokens": 2000,
+          "maskRecencyTurns": 2,
+          "minMaskTargetTokens": 400,
+          "compactionKeepRecentTurns": 1,
+          "coldCacheThresholdTokens": 4000
+        }
+      },
+      "promptCacheKey": "<undefined>",
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task"
+      ]
+    }
+  },
+  {
+    "step": "null budget",
+    "output": {
+      "inspect": "cairn session: oc-gold-opts-null-budget (events=5, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~2 working tok (compaction threshold 48000, nudge 36000) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: openai/gpt-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Options pin.",
+      "opened": {
+        "eventId": "ev-mywpiww0-2-0zik0zj",
+        "seq": 1,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SessionOpened",
+        "sessionId": "oc-gold-opts-null-budget",
+        "approvalMode": "strict",
+        "coldCacheMode": "advisory",
+        "controllerMode": "autonomous",
+        "budget": {
+          "outputReserve": 8192,
+          "lessonsCap": 1500,
+          "pinsSoftCap": 8000,
+          "minWorkingHeadroom": 16384,
+          "compactionThreshold": 48000,
+          "minReclaimTokens": 2000,
+          "maskRecencyTurns": 2,
+          "minMaskTargetTokens": 400,
+          "compactionKeepRecentTurns": 1,
+          "coldCacheThresholdTokens": 4000
+        }
+      },
+      "promptCacheKey": "<undefined>",
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "not an object",
+    "output": {
+      "inspect": "cairn session: oc-gold-opts-not-an-object (events=5, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~2 working tok (compaction threshold 48000, nudge 36000) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: openai/gpt-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Options pin.",
+      "opened": {
+        "eventId": "ev-mywpiww0-2-0zik0zj",
+        "seq": 1,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SessionOpened",
+        "sessionId": "oc-gold-opts-not-an-object",
+        "approvalMode": "strict",
+        "coldCacheMode": "advisory",
+        "controllerMode": "autonomous",
+        "budget": {
+          "outputReserve": 8192,
+          "lessonsCap": 1500,
+          "pinsSoftCap": 8000,
+          "minWorkingHeadroom": 16384,
+          "compactionThreshold": 48000,
+          "minReclaimTokens": 2000,
+          "maskRecencyTurns": 2,
+          "minMaskTargetTokens": 400,
+          "compactionKeepRecentTurns": 1,
+          "coldCacheThresholdTokens": 4000
+        }
+      },
+      "promptCacheKey": "<undefined>",
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "null",
+    "output": {
+      "inspect": "cairn session: oc-gold-opts-null (events=5, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~2 working tok (compaction threshold 48000, nudge 36000) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: openai/gpt-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Options pin.",
+      "opened": {
+        "eventId": "ev-mywpiww0-2-0zik0zj",
+        "seq": 1,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SessionOpened",
+        "sessionId": "oc-gold-opts-null",
+        "approvalMode": "strict",
+        "coldCacheMode": "advisory",
+        "controllerMode": "autonomous",
+        "budget": {
+          "outputReserve": 8192,
+          "lessonsCap": 1500,
+          "pinsSoftCap": 8000,
+          "minWorkingHeadroom": 16384,
+          "compactionThreshold": 48000,
+          "minReclaimTokens": 2000,
+          "maskRecencyTurns": 2,
+          "minMaskTargetTokens": 400,
+          "compactionKeepRecentTurns": 1,
+          "coldCacheThresholdTokens": 4000
+        }
+      },
+      "promptCacheKey": "<undefined>",
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "preset promptCacheKey, multi-part system with a stale cairn part",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "Base part one."
+        },
+        {
+          "type": "text",
+          "text": "Base part two."
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1)\nSystem plan.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        }
+      ],
+      "promptCacheKey": "host-key",
+      "inspect": "cairn session: oc-gold-system (events=5, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~3 working tok (compaction threshold 48000, nudge 36000) | idle 0s / 300s TTL (WARM)\nLiving Plan: rev 1 — System plan.\nPins: 0 consolidated (Zone 3), 0 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: 8414e74d2c4e | Model: openai/gpt-5"
+    }
+  },
+  {
+    "step": "empty base system (header fallback)",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1)\nSystem plan.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        }
+      ],
+      "promptCacheKey": "<undefined>",
+      "inspect": "cairn session: oc-gold-system (events=8, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (3 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~8 working tok (compaction threshold 48000, nudge 36000) | idle 0s / 300s TTL (WARM)\nLiving Plan: rev 1 — System plan.\nPins: 0 consolidated (Zone 3), 0 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: 42f7f3136b81 | Model: anthropic/claude-sonnet-5-5"
+    }
+  }
+]

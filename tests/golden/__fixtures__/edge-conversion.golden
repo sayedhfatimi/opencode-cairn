@@ -1,0 +1,617 @@
+[
+  {
+    "step": "context",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Edge-case turn."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Running several tools."
+            },
+            {
+              "type": "tool-call",
+              "id": "",
+              "name": "read",
+              "input": {
+                "path": "a"
+              },
+              "providerMetadata": {
+                "anthropic": {
+                  "cacheControl": "x"
+                }
+              }
+            },
+            {
+              "type": "tool-call",
+              "id": " id/with/slash ",
+              "name": "grep",
+              "input": {
+                "q": "b"
+              },
+              "native": {
+                "openai": {
+                  "itemId": "it-1"
+                }
+              }
+            },
+            {
+              "type": "tool-call",
+              "id": "call-web",
+              "name": "web_search",
+              "input": {},
+              "providerExecuted": true
+            },
+            {
+              "type": "tool-call",
+              "id": "call-str",
+              "name": "echo",
+              "input": {}
+            },
+            {
+              "type": "tool-call",
+              "id": "call-content",
+              "name": "view",
+              "input": {}
+            },
+            {
+              "type": "tool-call",
+              "id": "call-json",
+              "name": "stat",
+              "input": {}
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "effort",
+              "level": "high"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "",
+              "name": "read",
+              "result": {
+                "type": "error",
+                "value": "[Masked tool output (3150 tok) — restore via cairn://oc_slash session/task-mywpiww0-1-0zik0zj/oc-t2-m1/tool]"
+              }
+            },
+            {
+              "type": "tool-result",
+              "id": " id/with/slash ",
+              "name": "grep",
+              "result": {
+                "type": "text",
+                "value": ""
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-str",
+              "name": "echo",
+              "result": "plain string result"
+            },
+            {
+              "type": "tool-result",
+              "id": "call-content",
+              "name": "view",
+              "result": {
+                "type": "content",
+                "value": [
+                  {
+                    "type": "text",
+                    "text": "first part"
+                  },
+                  {
+                    "type": "image",
+                    "data": "AAAA"
+                  },
+                  {
+                    "type": "text",
+                    "text": "second part"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "tool-result",
+              "id": "call-json",
+              "name": "stat",
+              "result": {
+                "type": "json",
+                "value": {
+                  "size": 3,
+                  "ok": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Tools done."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Starting a long tool."
+            },
+            {
+              "type": "tool-call",
+              "id": "call-run",
+              "name": "bash",
+              "input": {}
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "id": "call-run",
+              "name": "bash",
+              "running": true,
+              "result": {
+                "type": "text",
+                "value": "partial"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Interrupted; next prompt."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Ack."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "More."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Still."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[ACTIVE PIN (in-place, pin-mywpiww0-4-0zik0zj, verbatim)]: Edge pin.\n</cairn_working_context>"
+            },
+            {
+              "type": "text",
+              "text": "Last."
+            },
+            {
+              "type": "text",
+              "text": "<cairn_advisory>\nContext window management (autonomous mode): Zone 4 working context has reached the 150-token threshold (compaction threshold: 200). At the end of a self-contained phase or before starting a new phase, save durable cross-phase facts or contracts with cairn_pin (or update/remove rolling status pins with cairn_supersede_pin / cairn_unpin instead of stacking duplicates) and call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore).\n</cairn_advisory>"
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "persisted events",
+    "output": [
+      {
+        "eventId": "ev-mywpiww0-2-0zik0zj",
+        "seq": 1,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SessionOpened",
+        "sessionId": "oc_slash session",
+        "approvalMode": "strict",
+        "coldCacheMode": "advisory",
+        "controllerMode": "autonomous",
+        "budget": {
+          "outputReserve": 8192,
+          "lessonsCap": 1500,
+          "pinsSoftCap": 8000,
+          "minWorkingHeadroom": 16384,
+          "compactionThreshold": 200,
+          "minReclaimTokens": 2000,
+          "maskRecencyTurns": 2,
+          "minMaskTargetTokens": 5,
+          "compactionKeepRecentTurns": 1,
+          "coldCacheThresholdTokens": 4000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-3-0zik0zj",
+        "seq": 2,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskStarted",
+        "taskId": "task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-5-0zik0zj",
+        "seq": 3,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "PinCreated",
+        "pinId": "pin-mywpiww0-4-0zik0zj",
+        "kind": "verbatim",
+        "content": "Edge pin.",
+        "placement": "in-place",
+        "provenance": {
+          "sourceTaskId": "task-mywpiww0-1-0zik0zj"
+        },
+        "createdTaskId": "task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-6-0zik0zj",
+        "seq": 4,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "user_turn",
+          "turnId": "oc-t1-m0",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Edge-case turn."
+            }
+          ],
+          "timestamp": 1800000000000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-7-0zik0zj",
+        "seq": 5,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "tool_exchange",
+          "turnId": "oc-t2-m1",
+          "assistantPreamble": [
+            {
+              "kind": "text",
+              "text": "Running several tools."
+            }
+          ],
+          "toolUses": [
+            {
+              "kind": "tool_use",
+              "toolCallId": "tool",
+              "name": "read",
+              "input": {
+                "path": "a"
+              },
+              "providerMetadata": {
+                "anthropic": {
+                  "cacheControl": "x"
+                }
+              }
+            },
+            {
+              "kind": "tool_use",
+              "toolCallId": "id_with_slash",
+              "name": "grep",
+              "input": {
+                "q": "b"
+              },
+              "providerMetadata": {
+                "openai": {
+                  "itemId": "it-1"
+                }
+              }
+            },
+            {
+              "kind": "tool_use",
+              "toolCallId": "call-str",
+              "name": "echo",
+              "input": {}
+            },
+            {
+              "kind": "tool_use",
+              "toolCallId": "call-content",
+              "name": "view",
+              "input": {}
+            },
+            {
+              "kind": "tool_use",
+              "toolCallId": "call-json",
+              "name": "stat",
+              "input": {}
+            }
+          ],
+          "toolResults": [
+            {
+              "kind": "tool_result",
+              "toolCallId": "tool",
+              "content": "error detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\nerror detail line\n",
+              "isError": true
+            },
+            {
+              "kind": "tool_result",
+              "toolCallId": "id_with_slash",
+              "content": "(empty tool output)"
+            },
+            {
+              "kind": "tool_result",
+              "toolCallId": "call-str",
+              "content": "plain string result"
+            },
+            {
+              "kind": "tool_result",
+              "toolCallId": "call-content",
+              "content": "first part\nsecond part"
+            },
+            {
+              "kind": "tool_result",
+              "toolCallId": "call-json",
+              "content": "{\"size\":3,\"ok\":true}"
+            }
+          ],
+          "timestamp": 1800000000001
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-8-0zik0zj",
+        "seq": 6,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "assistant_turn",
+          "turnId": "oc-t3-m5",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Tools done."
+            }
+          ],
+          "timestamp": 1800000000002
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-9-0zik0zj",
+        "seq": 7,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "assistant_turn",
+          "turnId": "oc-t4-m6",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Starting a long tool."
+            }
+          ],
+          "timestamp": 1800000000003
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-a-0zik0zj",
+        "seq": 8,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "user_turn",
+          "turnId": "oc-t5-m8",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Interrupted; next prompt."
+            }
+          ],
+          "timestamp": 1800000000004
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-b-0zik0zj",
+        "seq": 9,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "assistant_turn",
+          "turnId": "oc-t6-m9",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Ack."
+            }
+          ],
+          "timestamp": 1800000000005
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-c-0zik0zj",
+        "seq": 10,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "user_turn",
+          "turnId": "oc-t7-m10",
+          "content": [
+            {
+              "kind": "text",
+              "text": "More."
+            }
+          ],
+          "timestamp": 1800000000006
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-d-0zik0zj",
+        "seq": 11,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "assistant_turn",
+          "turnId": "oc-t8-m11",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Still."
+            }
+          ],
+          "timestamp": 1800000000007
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-e-0zik0zj",
+        "seq": 12,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "user_turn",
+          "turnId": "oc-t9-m12",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Last."
+            }
+          ],
+          "timestamp": 1800000000008
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-f-0zik0zj",
+        "seq": 13,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "RequestPreparedTelemetry",
+        "requestId": "req-mywpiww0-g-0zik0zj",
+        "modelId": "anthropic/claude-3-7-sonnet",
+        "prefixFingerprint": "a7c3b5027920e7c24be88ac6f8a36bc16b447e4129629fed939ed6f50f4eeeba"
+      },
+      {
+        "eventId": "ev-mywpiww0-h-0zik0zj",
+        "seq": 14,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "MaskBatchApplied",
+        "batchId": "batch-mywpiww0-i-0zik0zj",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "targets": [
+          {
+            "turnId": "oc-t2-m1",
+            "toolCallId": "tool",
+            "archiveRef": "cairn://oc_slash session/task-mywpiww0-1-0zik0zj/oc-t2-m1/tool",
+            "placeholder": "[Masked tool output (3150 tok) — restore via cairn://oc_slash session/task-mywpiww0-1-0zik0zj/oc-t2-m1/tool]",
+            "originalTokens": 3150,
+            "reclaimedTokens": 3123
+          }
+        ]
+      },
+      {
+        "eventId": "ev-mywpiww0-j-0zik0zj",
+        "seq": 15,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "RequestPreparedTelemetry",
+        "requestId": "req-mywpiww0-k-0zik0zj",
+        "modelId": "anthropic/claude-3-7-sonnet",
+        "prefixFingerprint": "a7c3b5027920e7c24be88ac6f8a36bc16b447e4129629fed939ed6f50f4eeeba"
+      }
+    ]
+  },
+  {
+    "step": "cursor key uses the raw session id",
+    "output": [
+      "cairn:cursor:oc/slash session",
+      "cairn:stream:oc_slash session"
+    ]
+  },
+  {
+    "step": "/cairn reset",
+    "output": "cairn state cleared for this session."
+  },
+  {
+    "step": "storage keys after reset",
+    "output": []
+  }
+]

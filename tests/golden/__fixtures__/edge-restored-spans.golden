@@ -1,0 +1,126 @@
+[
+  {
+    "step": "/cairn restore cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj",
+    "output": "Restored cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj into Zone 4 (restoreId=restore-mywpiww0-o-0zik0zj; Zones 1–3 prefix unchanged)."
+  },
+  {
+    "step": "/cairn restore cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj",
+    "output": "Restored cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj into Zone 4 (restoreId=restore-mywpiww0-q-0zik0zj; Zones 1–3 prefix unchanged)."
+  },
+  {
+    "step": "/cairn restore cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj",
+    "output": "Restored cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj into Zone 4 (restoreId=restore-mywpiww0-s-0zik0zj; Zones 1–3 prefix unchanged)."
+  },
+  {
+    "step": "projection path",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-4-0zik0zj] (verbatim, authoritative) Spans pin.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task A (ref: cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj)\n- [completed] Task B (ref: cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj]:\nTask A body.\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj]:\nTask B body.\n</cairn_working_context>"
+            },
+            {
+              "type": "text",
+              "text": "Task C body."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "blocked fallback",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Consolidated Survivors (cairn)\n### Active Pins (Authoritative Decisions)\n- [pin-mywpiww0-4-0zik0zj] (verbatim, authoritative) Spans pin.\n### Completed / Archived Tasks (Restorable via cairn_restore)\n- [completed] Task A (ref: cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj)\n- [completed] Task B (ref: cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj)",
+          "metadata": {
+            "cairnZone": 3
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Task C body."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "C working."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj]:\nTask B body.\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj]:\nTask A body.\n[cairn advisory]: Session idle for 360000ms (exceeds cacheTTL 300000ms) with 68 tokens of stale working material. Confirm before paying a cold-cache write, or close/compact the task first. Run \"/cairn ack\" or \"/cairn close <stub>\" to trim context.\n</cairn_working_context>"
+            },
+            {
+              "type": "text",
+              "text": "Resume."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  }
+]

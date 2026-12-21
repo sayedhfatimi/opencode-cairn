@@ -1,0 +1,148 @@
+[
+  {
+    "step": "plugin",
+    "output": {
+      "keys": [
+        "id",
+        "setup"
+      ],
+      "id": "cairn"
+    }
+  },
+  {
+    "step": "raw cairn_inspect",
+    "output": {
+      "content": "cairn session: inactive (no Living Plan, Pins, Lessons, or Tasks recorded yet; run /cairn plan <text> or /cairn pin <text> to start)."
+    }
+  },
+  {
+    "step": "raw cairn_propose_pin",
+    "output": {
+      "content": "Error: Pin content must be a non-empty string."
+    }
+  },
+  {
+    "step": "raw cairn_propose_pin",
+    "output": {
+      "content": "Proposed Pin (prop-mywpiww0-4-0zik0zj, status=pending). Ask the user to run \"/cairn approve prop-mywpiww0-4-0zik0zj\" to promote it."
+    }
+  },
+  {
+    "step": "raw cairn_pin",
+    "output": {
+      "content": "Pinned pin-mywpiww0-6-0zik0zj [MODEL] in-place (Zone 4 — promotes to Zone 3 on cairn_close_task)."
+    }
+  },
+  {
+    "step": "raw cairn_restore",
+    "output": {
+      "content": "Error: ArchiveRef references unknown task \"task-x\"."
+    }
+  },
+  {
+    "step": "child without session.get (no inheritance)",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Child."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "context from a v0.2 cursor",
+    "output": {
+      "system": [
+        {
+          "type": "text",
+          "text": "OpenCode base system prompt"
+        },
+        {
+          "type": "text",
+          "text": "## Living Plan (rev 1)\nOld cursor plan.",
+          "metadata": {
+            "cairnZone": 2
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "New task after upgrade."
+            }
+          ]
+        }
+      ],
+      "options": {},
+      "tools": [
+        "read",
+        "cairn_inspect",
+        "cairn_propose_pin",
+        "cairn_propose_lesson",
+        "cairn_propose_plan_update",
+        "cairn_restore",
+        "cairn_close_task",
+        "cairn_abandon_task",
+        "cairn_pin",
+        "cairn_unpin",
+        "cairn_supersede_pin"
+      ]
+    }
+  },
+  {
+    "step": "cursor after projection",
+    "output": {
+      "activeTaskStartIndex": 3,
+      "syncedMessageCount": 4,
+      "lastObservedMessageCount": 4,
+      "nextTurnSeq": 1,
+      "turnSeqFloor": 0,
+      "pendingBoundaryAdvance": false,
+      "acknowledgeNextColdCache": false,
+      "lastModelId": "anthropic/claude-sonnet-5-5"
+    }
+  },
+  {
+    "step": "synthetic notices",
+    "output": [
+      {
+        "sessionID": "oc-gold-old-cursor",
+        "text": "Living Plan updated to rev 1.",
+        "description": "Living Plan updated to rev 1.",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      }
+    ]
+  }
+]

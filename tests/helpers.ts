@@ -114,6 +114,14 @@ export function createFakeHost(params?: {
   readonly sessionGet?: (input: {
     readonly sessionID: string;
   }) => Promise<{ readonly id: string; readonly parentID?: string }>;
+  /** Leave `ctx.session.get` undefined (hosts without parent lookup). */
+  readonly omitSessionGet?: boolean;
+  /** Raw plugin options as OpenCode passes them (`ctx.options`, parsed by the plugin). */
+  readonly options?: unknown;
+  /** `ctx.session.context` (latest host transcript); absent when undefined. */
+  readonly sessionContext?: (input: {
+    readonly sessionID: string;
+  }) => Promise<readonly unknown[]>;
 }) {
   const storage = new Map<string, unknown>();
   const commands = new Map<string, CommandDefinition>();
@@ -127,7 +135,7 @@ export function createFakeHost(params?: {
     | undefined;
 
   const ctx = {
-    options: {},
+    options: params?.options ?? {},
     storage: {
       get: async (k: string) => storage.get(k),
       set: async (k: string, v: unknown) => {
@@ -171,15 +179,22 @@ export function createFakeHost(params?: {
       },
     },
     session: {
-      get: async (input: { readonly sessionID: string }) => {
-        if (params?.sessionGet !== undefined) {
-          return params.sessionGet(input);
-        }
-        const parentID = params?.parents?.get(input.sessionID);
-        return parentID !== undefined
-          ? { id: input.sessionID, parentID }
-          : { id: input.sessionID };
-      },
+      ...(params?.sessionContext !== undefined
+        ? { context: params.sessionContext }
+        : {}),
+      ...(params?.omitSessionGet === true
+        ? {}
+        : {
+            get: async (input: { readonly sessionID: string }) => {
+              if (params?.sessionGet !== undefined) {
+                return params.sessionGet(input);
+              }
+              const parentID = params?.parents?.get(input.sessionID);
+              return parentID !== undefined
+                ? { id: input.sessionID, parentID }
+                : { id: input.sessionID };
+            },
+          }),
       synthetic: async (input: SyntheticNotice) => {
         synthetics.push(input);
       },

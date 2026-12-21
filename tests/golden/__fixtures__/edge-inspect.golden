@@ -1,0 +1,133 @@
+[
+  {
+    "step": "nudge off",
+    "output": "cairn session: oc-gold-inspect (events=3, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000, nudge off) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.\n\nRun \"/cairn help\" for all subcommands."
+  },
+  {
+    "step": "reversible + confirm",
+    "output": "cairn session: oc-gold-inspect (events=5, mode=strict, controller=reversible, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000, nudge off) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin."
+  },
+  {
+    "step": "human",
+    "output": "cairn session: oc-gold-inspect (events=6, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin."
+  },
+  {
+    "step": "warm",
+    "output": "cairn session: oc-gold-inspect (events=8, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~3 working tok (compaction threshold 48000) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: anthropic/claude-sonnet-5-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin."
+  },
+  {
+    "step": "cold",
+    "output": "cairn session: oc-gold-inspect (events=8, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~3 working tok (compaction threshold 48000) | idle 600s / 300s TTL (COLD (closing/pruning is cache-free now))\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: anthropic/claude-sonnet-5-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin."
+  },
+  {
+    "step": "/cairn ack",
+    "output": "Cold-cache resume acknowledged for the next request."
+  },
+  {
+    "step": "cursor after ack",
+    "output": {
+      "activeTaskStartIndex": 0,
+      "syncedMessageCount": 1,
+      "lastObservedMessageCount": 1,
+      "nextTurnSeq": 1,
+      "turnSeqFloor": 0,
+      "lastModelId": "anthropic/claude-sonnet-5-5",
+      "acknowledgeNextColdCache": true
+    }
+  },
+  {
+    "step": "synthetic notices",
+    "output": [
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "Pinned pin-mywpiww0-4-0zik0zj in-place (Zone 4 — zero Zone 1–3 prefix invalidation; promotes to Zone 3 on /cairn close).",
+        "description": "Pinned pin-mywpiww0-4-0zik0zj in-place (Zone 4 — zero Zone 1–3 prefix invalidation; promotes to Zone 3 on /cairn close).",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "cairn session: oc-gold-inspect (events=3, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000, nudge off) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.\n\nRun \"/cairn help\" for all subcommands.",
+        "description": "cairn session: oc-gold-inspect (events=3, mode=strict, controller=autonomous, coldCache=advisory)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000, nudge off) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.\n\nRun \"/cairn help\" for all subcommands.",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "Controller mode set to \"reversible\".",
+        "description": "Controller mode set to \"reversible\".",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "Cold-cache mode set to \"confirm\".",
+        "description": "Cold-cache mode set to \"confirm\".",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "cairn session: oc-gold-inspect (events=5, mode=strict, controller=reversible, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000, nudge off) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.",
+        "description": "cairn session: oc-gold-inspect (events=5, mode=strict, controller=reversible, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000, nudge off) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "Controller mode set to \"human\".",
+        "description": "Controller mode set to \"human\".",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "cairn session: oc-gold-inspect (events=6, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.",
+        "description": "cairn session: oc-gold-inspect (events=6, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (0 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~0 working tok (compaction threshold 48000) | idle n/a (no requests sent yet)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: (none) | Model: unknown\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "cairn session: oc-gold-inspect (events=8, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~3 working tok (compaction threshold 48000) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: anthropic/claude-sonnet-5-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.",
+        "description": "cairn session: oc-gold-inspect (events=8, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~3 working tok (compaction threshold 48000) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: anthropic/claude-sonnet-5-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "cairn session: oc-gold-inspect (events=8, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~3 working tok (compaction threshold 48000) | idle 600s / 300s TTL (COLD (closing/pruning is cache-free now))\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: anthropic/claude-sonnet-5-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.",
+        "description": "cairn session: oc-gold-inspect (events=8, mode=strict, controller=human, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~3 working tok (compaction threshold 48000) | idle 600s / 300s TTL (COLD (closing/pruning is cache-free now))\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: anthropic/claude-sonnet-5-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Inspect pin.",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      },
+      {
+        "sessionID": "oc-gold-inspect",
+        "text": "Cold-cache resume acknowledged for the next request.",
+        "description": "Cold-cache resume acknowledged for the next request.",
+        "metadata": {
+          "cairnControl": true
+        },
+        "resume": false
+      }
+    ]
+  }
+]

@@ -50,11 +50,13 @@ export interface GoldenHarness {
 export async function setupGoldenHost(params?: {
   readonly options?: CairnPluginOptions;
   readonly parents?: ReadonlyMap<string, string | undefined>;
+  readonly host?: Parameters<typeof createFakeHost>[0];
 }): Promise<GoldenHarness> {
   const clock = new ManualClock(GOLDEN_NOW_MS);
-  const host = createFakeHost(
-    params?.parents !== undefined ? { parents: params.parents } : undefined,
-  );
+  const host = createFakeHost({
+    ...params?.host,
+    ...(params?.parents !== undefined ? { parents: params.parents } : {}),
+  });
   const plugin = createCairnPlugin({
     clock,
     ...(params?.options !== undefined
