@@ -45,6 +45,7 @@ import {
 } from "./types.js";
 import {
   buildZone4Envelope,
+  hasZone23Content,
   renderCairnSystemParts,
   renderCairnSystemPartsFromSnapshot,
   resolveZone23Placement,
@@ -68,11 +69,7 @@ function hasAnyCairnFeatures(
     cursor.activeTaskStartIndex > 0 ||
     cursor.pendingBoundaryAdvance === true ||
     snap.coldCacheMode === "confirm" ||
-    snap.livingPlan !== null ||
-    snap.consolidatedPins.length > 0 ||
-    snap.inPlacePins.length > 0 ||
-    snap.activeLessons.length > 0 ||
-    snap.activeStubs.length > 0 ||
+    hasZone23Content(snap) ||
     snap.pendingProposals.length > 0 ||
     snap.restoredSpanCount > 0 ||
     snap.maskBatchCount > 0 ||

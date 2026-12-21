@@ -10,6 +10,7 @@ import {
   type RestoreOptions,
   type SessionSnapshot,
 } from "@sayedhfatimi/cairn/core";
+import { isModelAuthored, MODEL_AUTHORITY } from "./authority.js";
 import { formatInspection } from "./inspection-format.js";
 import type { CairnSessionManager } from "./session-manager.js";
 
@@ -22,7 +23,7 @@ function formatModelPinHygieneHint(snapshot: SessionSnapshot): string {
   const modelPins = [
     ...snapshot.consolidatedPins,
     ...snapshot.inPlacePins,
-  ].filter((p) => p.authority === "model_autonomous");
+  ].filter((p) => isModelAuthored(p.authority));
   if (modelPins.length < MODEL_PIN_HYGIENE_THRESHOLD) {
     return "";
   }
@@ -395,7 +396,7 @@ export function registerCairnTools(
           const closed = await manager.closeAndAdvanceTask(context.sessionID, {
             outcome: "completed",
             stubLine,
-            actor: "model_autonomous",
+            actor: MODEL_AUTHORITY,
           });
           let pinHygieneHint = "";
           if (mode === "autonomous") {
@@ -454,7 +455,7 @@ export function registerCairnTools(
           const closed = await manager.closeAndAdvanceTask(context.sessionID, {
             outcome: "abandoned",
             stubLine,
-            actor: "model_autonomous",
+            actor: MODEL_AUTHORITY,
           });
           return {
             content: `Task abandoned (${closed.stubId}, ref: ${closed.archiveRef}, promoted ${closed.promotedCount} pin(s), pruned ${closed.prunedMessageCount} message(s)). Active task is now ${closed.nextTaskId}.`,
@@ -518,7 +519,7 @@ export function registerCairnTools(
           const pinId = await session.pin({
             kind,
             content,
-            actor: "model_autonomous",
+            actor: MODEL_AUTHORITY,
           });
           const pinHygieneHint = formatModelPinHygieneHint(session.inspect());
           return {
@@ -582,7 +583,7 @@ export function registerCairnTools(
         try {
           const session = await manager.getOrOpen(context.sessionID);
           await session.unpin(asPinId(pinId), reason, {
-            actor: "model_autonomous",
+            actor: MODEL_AUTHORITY,
           });
           return { content: `Unpinned [MODEL] Pin ${pinId}.` };
         } catch (err) {
@@ -667,7 +668,7 @@ export function registerCairnTools(
             kind,
             content,
             reason,
-            actor: "model_autonomous",
+            actor: MODEL_AUTHORITY,
           });
           return {
             content: `Superseded [MODEL] Pin ${oldPinId} with ${newPinId} [MODEL].`,

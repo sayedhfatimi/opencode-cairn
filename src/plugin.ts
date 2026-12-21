@@ -31,7 +31,10 @@ import {
   CAIRN_SYSTEM_METADATA_KEY,
   type CairnPluginOptions,
 } from "./types.js";
-import { renderCairnSystemPartsFromSnapshot } from "./zone-render.js";
+import {
+  hasZone23Content,
+  renderCairnSystemPartsFromSnapshot,
+} from "./zone-render.js";
 
 export interface CreateCairnPluginOptions {
   readonly clock?: Clock;
@@ -185,14 +188,7 @@ export function createCairnPlugin(
                 return;
               }
               const { snapshot } = await manager.inspect(event.sessionID);
-              if (
-                snapshot === null ||
-                (snapshot.livingPlan === null &&
-                  snapshot.consolidatedPins.length === 0 &&
-                  snapshot.inPlacePins.length === 0 &&
-                  snapshot.activeLessons.length === 0 &&
-                  snapshot.activeStubs.length === 0)
-              ) {
+              if (snapshot === null || !hasZone23Content(snapshot)) {
                 await manager.resetCursorAfterCompaction(event.sessionID);
                 return;
               }

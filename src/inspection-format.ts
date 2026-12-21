@@ -2,6 +2,7 @@ import {
   resolveZone4NudgeThreshold,
   type SessionSnapshot,
 } from "@sayedhfatimi/cairn/core";
+import { INSPECT_MODEL_TAG, modelTag, ZONE_MODEL_TAG } from "./authority.js";
 import { DEFAULT_CACHE_TTL_MS } from "./config.js";
 import { INITIAL_CURSOR, type OpenCodeSessionCursor } from "./types.js";
 
@@ -86,7 +87,7 @@ export function formatInspection(
   if (snapshot.consolidatedPins.length > 0) {
     lines.push("Consolidated Pins (Zone 3):");
     for (const p of snapshot.consolidatedPins) {
-      const tag = p.authority === "model_autonomous" ? " [MODEL]" : "";
+      const tag = modelTag(p.authority, INSPECT_MODEL_TAG);
       lines.push(`  - ${p.pinId}${tag}: ${p.content}`);
     }
   }
@@ -95,7 +96,7 @@ export function formatInspection(
       "In-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):",
     );
     for (const p of snapshot.inPlacePins) {
-      const tag = p.authority === "model_autonomous" ? " [MODEL]" : "";
+      const tag = modelTag(p.authority, INSPECT_MODEL_TAG);
       lines.push(`  - ${p.pinId}${tag}: ${p.content}`);
     }
   }
@@ -108,7 +109,7 @@ export function formatInspection(
   if (snapshot.activeStubs.length > 0) {
     lines.push("Archived Task Stubs:");
     for (const stub of snapshot.activeStubs) {
-      const tag = stub.authority === "model_autonomous" ? ", MODEL" : "";
+      const tag = modelTag(stub.authority, ZONE_MODEL_TAG);
       lines.push(
         `  - [${stub.outcome}${tag}] ${stub.summaryLine} (${stub.archiveRefs.join(", ")})`,
       );

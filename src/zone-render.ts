@@ -1,13 +1,110 @@
 import type { SessionContext } from "@opencode/plugin/promise/session";
 import {
   type CanonicalSessionState,
+  type EpistemicAuthority,
   PROVISIONAL_MARKER,
   type RequestProjection,
   type SessionSnapshot,
 } from "@sayedhfatimi/cairn/core";
+import { modelTag, ZONE_MODEL_TAG } from "./authority.js";
 import { CAIRN_SYSTEM_METADATA_KEY, type CairnPluginOptions } from "./types.js";
 
 export type SystemPart = SessionContext["system"][number];
+
+interface Zone3PinLike {
+  readonly pinId: string;
+  readonly kind: string;
+  readonly epistemicStatus: string;
+  readonly authority?: EpistemicAuthority;
+  readonly content: string;
+}
+
+interface Zone3LessonLike {
+  readonly lessonId: string;
+  readonly content: string;
+}
+
+interface Zone3StubLike {
+  readonly outcome: string;
+  readonly authority?: EpistemicAuthority;
+  readonly summaryLine: string;
+  readonly archiveRefs: readonly string[];
+}
+
+function pinLine(pin: Zone3PinLike): string {
+  return `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${modelTag(pin.authority, ZONE_MODEL_TAG)}) ${pin.content}`;
+}
+
+function lessonLine(lesson: Zone3LessonLike): string {
+  return `- [${lesson.lessonId}] ${lesson.content}`;
+}
+
+function stubLine(stub: Zone3StubLike): string {
+  return `- [${stub.outcome}${modelTag(stub.authority, ZONE_MODEL_TAG)}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`;
+}
+
+/** Zone 2 and Zone 3 `event.system` parts; empty sections (and an empty Zone 3) are omitted. */
+function buildZone23Parts(input: {
+  readonly livingPlan: {
+    readonly revision: number;
+    readonly content: string;
+  } | null;
+  readonly pins: readonly Zone3PinLike[];
+  readonly inPlacePins: readonly Zone3PinLike[];
+  readonly lessons: readonly Zone3LessonLike[];
+  readonly stubs: readonly Zone3StubLike[];
+  /** Appended to both zone headings (inherited parent context), `""` otherwise. */
+  readonly headingSuffix: string;
+}): SystemPart[] {
+  const parts: SystemPart[] = [];
+
+  if (input.livingPlan !== null) {
+    parts.push({
+      type: "text",
+      text: [
+        `## Living Plan (rev ${input.livingPlan.revision})${input.headingSuffix}`,
+        input.livingPlan.content,
+      ].join("\n"),
+      metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 2 },
+    });
+  }
+
+  const sections: string[] = [];
+  if (input.pins.length > 0) {
+    sections.push(
+      "### Active Pins (Authoritative Decisions)",
+      ...input.pins.map(pinLine),
+    );
+  }
+  if (input.inPlacePins.length > 0) {
+    sections.push(
+      "### Active Mid-Task Pins (In-Place Authoritative Decisions)",
+      ...input.inPlacePins.map(pinLine),
+    );
+  }
+  if (input.lessons.length > 0) {
+    sections.push("### Lessons Learned", ...input.lessons.map(lessonLine));
+  }
+  if (input.stubs.length > 0) {
+    sections.push(
+      "### Completed / Archived Tasks (Restorable via cairn_restore)",
+      ...input.stubs.map(stubLine),
+    );
+  }
+
+  if (sections.length > 0) {
+    parts.push({
+      type: "text",
+      text: [
+        `## Consolidated Survivors (cairn)${input.headingSuffix}`,
+        ...sections,
+      ].join("\n"),
+      metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 3 },
+    });
+  }
+
+  return parts;
+}
 
 /**
  * Renders cairn Zones 2 and 3 into stable SystemPart[] blocks suitable for appending
@@ -17,58 +114,15 @@ export type SystemPart = SessionContext["system"][number];
 export function renderCairnSystemParts(
   projection: RequestProjection,
 ): SystemPart[] {
-  const parts: SystemPart[] = [];
-
-  if (projection.zone2LivingPlan !== null) {
-    parts.push({
-      type: "text",
-      text: [
-        `## Living Plan (rev ${projection.zone2LivingPlan.revision})`,
-        projection.zone2LivingPlan.content,
-      ].join("\n"),
-      metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 2 },
-    });
-  }
-
   const z3 = projection.zone3Survivors;
-  if (z3 !== null) {
-    const sections: string[] = [];
-    if (z3.activePins.length > 0) {
-      sections.push(
-        "### Active Pins (Authoritative Decisions)",
-        ...z3.activePins.map(
-          (pin) =>
-            `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${pin.authority === "model_autonomous" ? ", MODEL" : ""}) ${pin.content}`,
-        ),
-      );
-    }
-    if (z3.activeLessons.length > 0) {
-      sections.push(
-        "### Lessons Learned",
-        ...z3.activeLessons.map(
-          (lesson) => `- [${lesson.lessonId}] ${lesson.content}`,
-        ),
-      );
-    }
-    if (z3.taskStubs.length > 0) {
-      sections.push(
-        "### Completed / Archived Tasks (Restorable via cairn_restore)",
-        ...z3.taskStubs.map(
-          (stub) =>
-            `- [${stub.outcome}${stub.authority === "model_autonomous" ? ", MODEL" : ""}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`,
-        ),
-      );
-    }
-    if (sections.length > 0) {
-      parts.push({
-        type: "text",
-        text: ["## Consolidated Survivors (cairn)", ...sections].join("\n"),
-        metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 3 },
-      });
-    }
-  }
-
-  return parts;
+  return buildZone23Parts({
+    livingPlan: projection.zone2LivingPlan,
+    pins: z3?.activePins ?? [],
+    inPlacePins: [],
+    lessons: z3?.activeLessons ?? [],
+    stubs: z3?.taskStubs ?? [],
+    headingSuffix: "",
+  });
 }
 
 /**
@@ -82,73 +136,39 @@ export function renderCairnSystemPartsFromSnapshot(
     readonly inheritedFromSessionId?: string | null;
   },
 ): SystemPart[] {
-  const parts: SystemPart[] = [];
-  const inheritedLabel =
-    options?.inheritedFromSessionId !== undefined &&
-    options.inheritedFromSessionId !== null
-      ? ` (inherited read-only from parent session ${options.inheritedFromSessionId})`
-      : "";
+  return buildZone23Parts({
+    livingPlan: snapshot.livingPlan,
+    pins: snapshot.consolidatedPins,
+    inPlacePins:
+      options?.includeInPlacePins === true ? snapshot.inPlacePins : [],
+    lessons: snapshot.activeLessons,
+    stubs: snapshot.activeStubs,
+    headingSuffix:
+      options?.inheritedFromSessionId !== undefined &&
+      options.inheritedFromSessionId !== null
+        ? ` (inherited read-only from parent session ${options.inheritedFromSessionId})`
+        : "",
+  });
+}
 
-  if (snapshot.livingPlan !== null) {
-    parts.push({
-      type: "text",
-      text: [
-        `## Living Plan (rev ${snapshot.livingPlan.revision})${inheritedLabel}`,
-        snapshot.livingPlan.content,
-      ].join("\n"),
-      metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 2 },
-    });
-  }
+/** True when a snapshot has anything Zones 2–3 would render (plan, pins, lessons or stubs). */
+export function hasZone23Content(snapshot: SessionSnapshot): boolean {
+  return (
+    snapshot.livingPlan !== null ||
+    snapshot.consolidatedPins.length > 0 ||
+    snapshot.inPlacePins.length > 0 ||
+    snapshot.activeLessons.length > 0 ||
+    snapshot.activeStubs.length > 0
+  );
+}
 
-  const sections: string[] = [];
-  if (snapshot.consolidatedPins.length > 0) {
-    sections.push(
-      "### Active Pins (Authoritative Decisions)",
-      ...snapshot.consolidatedPins.map(
-        (pin) =>
-          `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${pin.authority === "model_autonomous" ? ", MODEL" : ""}) ${pin.content}`,
-      ),
-    );
-  }
-  if (options?.includeInPlacePins === true && snapshot.inPlacePins.length > 0) {
-    sections.push(
-      "### Active Mid-Task Pins (In-Place Authoritative Decisions)",
-      ...snapshot.inPlacePins.map(
-        (pin) =>
-          `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${pin.authority === "model_autonomous" ? ", MODEL" : ""}) ${pin.content}`,
-      ),
-    );
-  }
-  if (snapshot.activeLessons.length > 0) {
-    sections.push(
-      "### Lessons Learned",
-      ...snapshot.activeLessons.map(
-        (lesson) => `- [${lesson.lessonId}] ${lesson.content}`,
-      ),
-    );
-  }
-  if (snapshot.activeStubs.length > 0) {
-    sections.push(
-      "### Completed / Archived Tasks (Restorable via cairn_restore)",
-      ...snapshot.activeStubs.map(
-        (stub) =>
-          `- [${stub.outcome}${stub.authority === "model_autonomous" ? ", MODEL" : ""}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`,
-      ),
-    );
-  }
-
-  if (sections.length > 0) {
-    parts.push({
-      type: "text",
-      text: [
-        `## Consolidated Survivors (cairn)${inheritedLabel}`,
-        ...sections,
-      ].join("\n"),
-      metadata: { [CAIRN_SYSTEM_METADATA_KEY]: 3 },
-    });
-  }
-
-  return parts;
+function inPlacePinLine(
+  pinId: string,
+  pinKind: string,
+  authority: EpistemicAuthority | undefined,
+  content: string,
+): string {
+  return `[ACTIVE PIN (in-place, ${pinId}, ${pinKind}${modelTag(authority, ZONE_MODEL_TAG)})]: ${content}`;
 }
 
 /**
@@ -167,9 +187,13 @@ export function buildZone4Envelope(
   if (projection !== null) {
     for (const entry of projection.zone4WorkingMaterial) {
       if (entry.kind === "in_place_pin") {
-        const authTag = entry.authority === "model_autonomous" ? ", MODEL" : "";
         lines.push(
-          `[ACTIVE PIN (in-place, ${entry.pinId}, ${entry.pinKind}${authTag})]: ${entry.content}`,
+          inPlacePinLine(
+            entry.pinId,
+            entry.pinKind,
+            entry.authority,
+            entry.content,
+          ),
         );
       } else if (entry.kind === "restored_span") {
         if (
@@ -195,9 +219,8 @@ export function buildZone4Envelope(
         pin.placement === "in-place" &&
         pin.createdTaskId === state.activeTaskId
       ) {
-        const authTag = pin.authority === "model_autonomous" ? ", MODEL" : "";
         lines.push(
-          `[ACTIVE PIN (in-place, ${pin.pinId}, ${pin.kind}${authTag})]: ${pin.content}`,
+          inPlacePinLine(pin.pinId, pin.kind, pin.authority, pin.content),
         );
       }
     }

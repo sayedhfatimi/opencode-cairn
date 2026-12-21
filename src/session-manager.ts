@@ -17,6 +17,7 @@ import {
   type SummarizationPort,
   sanitizeBudgetPatch,
 } from "@sayedhfatimi/cairn/core";
+import { isModelAuthored } from "./authority.js";
 import {
   DEFAULT_APPROVAL_MODE,
   DEFAULT_COLD_CACHE_MODE,
@@ -39,6 +40,7 @@ import {
   INITIAL_CURSOR,
   type OpenCodeSessionCursor,
 } from "./types.js";
+import { hasZone23Content } from "./zone-render.js";
 
 export type TrailingAssistantFetcher = (
   sessionID: string,
@@ -251,14 +253,7 @@ export class CairnSessionManager {
         const parentSession = await this.getOrOpenUnlocked(ancestorId);
         return parentSession.inspect();
       });
-      if (
-        parentSnapshot !== null &&
-        (parentSnapshot.livingPlan !== null ||
-          parentSnapshot.consolidatedPins.length > 0 ||
-          parentSnapshot.inPlacePins.length > 0 ||
-          parentSnapshot.activeLessons.length > 0 ||
-          parentSnapshot.activeStubs.length > 0)
-      ) {
+      if (parentSnapshot !== null && hasZone23Content(parentSnapshot)) {
         return { parentSessionId: ancestorId, snapshot: parentSnapshot };
       }
     }
@@ -402,7 +397,7 @@ export class CairnSessionManager {
     let syncedMessageCount = cursor.syncedMessageCount;
 
     const observed = this.observedMessages.get(sessionID);
-    const isAutonomous = params.actor === "model_autonomous";
+    const isAutonomous = isModelAuthored(params.actor);
 
     // For model-invoked mid-turn close, `observed` contains every message sent to the
     // model right before it emitted `A_call(cairn_close_task)`. Sync any unsynced prior
