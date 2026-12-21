@@ -1,125 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import type { CommandDefinition } from "@opencode/plugin/promise/command";
-import type { Context } from "@opencode/plugin/promise/plugin";
 import type {
   SessionCompaction,
   SessionContext,
   SessionRequestMessage,
 } from "@opencode/plugin/promise/session";
-import type {
-  ToolContext,
-  Info as ToolInfo,
-} from "@opencode/plugin/promise/tool";
+import type { ToolContext } from "@opencode/plugin/promise/tool";
 import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
 import { createCairnPlugin } from "../src/plugin.js";
 import { CAIRN_CONTROL_METADATA_KEY } from "../src/projector.js";
-
-function createFakeOpenCodeHost() {
-  const storage = new Map<string, unknown>();
-  const commands = new Map<string, CommandDefinition>();
-  const tools = new Map<string, ToolInfo>();
-  const synthetics: Array<{
-    sessionID: string;
-    text: string;
-    metadata?: Record<string, unknown>;
-  }> = [];
-  let contextHook:
-    | ((event: SessionContext) => Promise<void> | void)
-    | undefined;
-  let compactionHook:
-    | ((event: SessionCompaction) => Promise<void> | void)
-    | undefined;
-
-  const ctx = {
-    options: {},
-    storage: {
-      get: async (k: string) => storage.get(k),
-      set: async (k: string, v: unknown) => {
-        storage.set(k, structuredClone(v));
-      },
-      remove: async (k: string) => {
-        storage.delete(k);
-      },
-      scan: async () => ({ entries: [] }),
-    },
-    command: {
-      transform: async (
-        fn: (editor: { add(def: CommandDefinition): void }) => void,
-      ) => {
-        fn({
-          add: (def) => {
-            commands.set(def.name, def);
-          },
-        });
-        return {
-          dispose: async () => {
-            commands.clear();
-          },
-        };
-      },
-    },
-    tool: {
-      transform: async (
-        fn: (editor: { add(tool: ToolInfo): void }) => void,
-      ) => {
-        fn({
-          add: (tool) => {
-            tools.set(tool.name, tool);
-          },
-        });
-        return {
-          dispose: async () => {
-            tools.clear();
-          },
-        };
-      },
-    },
-    session: {
-      synthetic: async (input: {
-        sessionID: string;
-        text: string;
-        description?: string;
-        metadata?: Record<string, unknown>;
-        resume?: boolean;
-      }) => {
-        synthetics.push(input);
-      },
-      hook: async (
-        name: string,
-        fn: (event: never) => Promise<void> | void,
-      ) => {
-        if (name === "context") contextHook = fn as typeof contextHook;
-        if (name === "compaction") compactionHook = fn as typeof compactionHook;
-        return {
-          dispose: async () => {
-            if (name === "context") contextHook = undefined;
-            if (name === "compaction") compactionHook = undefined;
-          },
-        };
-      },
-    },
-  } as unknown as Context;
-
-  return {
-    ctx,
-    commands,
-    tools,
-    synthetics,
-    runContext: async (event: SessionContext) => {
-      if (!contextHook) throw new Error("context hook not registered");
-      await contextHook(event);
-    },
-    runCompaction: async (event: SessionCompaction) => {
-      if (!compactionHook) throw new Error("compaction hook not registered");
-      await compactionHook(event);
-    },
-  };
-}
+import { createFakeHost } from "./helpers.js";
 
 describe("opencode-cairn end-to-end plugin host", () => {
   test("drives /cairn commands, epistemic proposal tools, context projection, compaction guard, and dispose", async () => {
     const clock = new ManualClock(5_000);
-    const host = createFakeOpenCodeHost();
+    const host = createFakeHost();
     const plugin = createCairnPlugin({ clock });
     const cleanup = await plugin.setup(host.ctx);
 

@@ -23,69 +23,18 @@ import {
 } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
 import { registerCairnTools } from "../src/tools.js";
-import type { StorageLike } from "../src/types.js";
+import {
+  assistantMsg,
+  assistantToolCallMsg,
+  createMemoryStorage,
+  makeEvent as makeBaseEvent,
+  userMsg,
+} from "./helpers.js";
 
-function createMemoryStorage(): {
-  readonly storage: StorageLike;
-  readonly map: Map<string, unknown>;
-} {
-  const map = new Map<string, unknown>();
-  return {
-    map,
-    storage: {
-      get: async (key) => map.get(key),
-      set: async (key, value) => {
-        map.set(key, structuredClone(value));
-      },
-      remove: async (key) => {
-        map.delete(key);
-      },
-    },
-  };
-}
-
-function userMsg(text: string): SessionRequestMessage {
-  return {
-    role: "user",
-    content: [{ type: "text", text }],
-  } as unknown as SessionRequestMessage;
-}
-
-function assistantMsg(text: string): SessionRequestMessage {
-  return {
-    role: "assistant",
-    content: [{ type: "text", text }],
-  } as unknown as SessionRequestMessage;
-}
-
-function assistantToolCallMsg(
-  id: string,
-  name: string,
-  input: unknown,
-): SessionRequestMessage {
-  return {
-    role: "assistant",
-    content: [
-      { type: "text", text: `Calling ${name}` },
-      { type: "tool-call", id, name, input },
-    ],
-  } as unknown as SessionRequestMessage;
-}
-
-function makeEvent(
+const makeEvent = (
   sessionID: string,
   messages: SessionRequestMessage[],
-): SessionContext {
-  return {
-    sessionID,
-    agent: "build",
-    model: { providerID: "anthropic", id: "claude-sonnet-5-5" },
-    system: [{ type: "text", text: "OpenCode System" }],
-    messages: messages.slice(),
-    options: {},
-    tools: {},
-  } as unknown as SessionContext;
-}
+): SessionContext => makeBaseEvent(sessionID, messages, "OpenCode System");
 
 describe("opencode-cairn audit hardening", () => {
   test("history shrinkage (compaction/revert) resets cursor cleanly without Duplicate TurnId or empty event.messages", async () => {

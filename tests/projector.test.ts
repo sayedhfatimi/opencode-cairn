@@ -13,85 +13,20 @@ import {
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
 import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
-import type { StorageLike } from "../src/types.js";
-
-function createMemoryStorage(): StorageLike {
-  const map = new Map<string, unknown>();
-  return {
-    get: async (key) => map.get(key),
-    set: async (key, value) => {
-      map.set(key, structuredClone(value));
-    },
-    remove: async (key) => {
-      map.delete(key);
-    },
-  };
-}
-
-function userMsg(
-  text: string,
-  metadata?: Record<string, unknown>,
-): SessionRequestMessage {
-  return {
-    role: "user",
-    content: [{ type: "text", text }],
-    ...(metadata ? { metadata } : {}),
-  } as unknown as SessionRequestMessage;
-}
-
-function assistantMsg(text: string): SessionRequestMessage {
-  return {
-    role: "assistant",
-    content: [{ type: "text", text }],
-  } as unknown as SessionRequestMessage;
-}
-
-function assistantToolCallMsg(
-  id: string,
-  name: string,
-  input: unknown,
-): SessionRequestMessage {
-  return {
-    role: "assistant",
-    content: [
-      { type: "text", text: `Calling ${name}` },
-      { type: "tool-call", id, name, input },
-    ],
-  } as unknown as SessionRequestMessage;
-}
-
-function toolResultMsg(
-  id: string,
-  name: string,
-  text: string,
-): SessionRequestMessage {
-  return {
-    role: "tool",
-    content: [
-      { type: "tool-result", id, name, result: { type: "text", value: text } },
-    ],
-  } as unknown as SessionRequestMessage;
-}
-
-function makeEvent(
-  sessionID: string,
-  messages: SessionRequestMessage[],
-  systemText = "You are OpenCode.",
-): SessionContext {
-  return {
-    sessionID,
-    agent: "build",
-    model: { providerID: "anthropic", id: "claude-sonnet-5-5" },
-    system: [{ type: "text", text: systemText }],
-    messages: messages.slice(),
-    options: {},
-    tools: {},
-  } as unknown as SessionContext;
-}
+import {
+  assistantMsg,
+  assistantToolCallMsg,
+  createMemoryStorage,
+  makeEvent,
+  toolResultMsg,
+  userMsg,
+} from "./helpers.js";
 
 describe("projectOpenCodeContext", () => {
   test("zero-harm baseline: passes system & messages through untouched when no cairn features are used", async () => {
-    const store = new OpenCodeStorageSessionStore(createMemoryStorage());
+    const store = new OpenCodeStorageSessionStore(
+      createMemoryStorage().storage,
+    );
     const clock = new ManualClock(1_000);
     const manager = new CairnSessionManager({
       store,
@@ -123,7 +58,9 @@ describe("projectOpenCodeContext", () => {
   });
 
   test("preserves byte-identical event.system mid-task, prunes closed task on closeTask, and supports Stage-1 masking + restore", async () => {
-    const store = new OpenCodeStorageSessionStore(createMemoryStorage());
+    const store = new OpenCodeStorageSessionStore(
+      createMemoryStorage().storage,
+    );
     const clock = new ManualClock(10_000);
     const manager = new CairnSessionManager({
       store,
@@ -283,7 +220,9 @@ describe("projectOpenCodeContext", () => {
   });
 
   test("keeps event.system 100% immutable on google/Gemini models and places Zones 2–3 in leading message", async () => {
-    const store = new OpenCodeStorageSessionStore(createMemoryStorage());
+    const store = new OpenCodeStorageSessionStore(
+      createMemoryStorage().storage,
+    );
     const clock = new ManualClock(20_000);
     const manager = new CairnSessionManager({
       store,
@@ -343,7 +282,9 @@ describe("projectOpenCodeContext", () => {
   });
 
   test("deduplicates cairn_restore tool-result archives from moving Zone 4 envelope", async () => {
-    const store = new OpenCodeStorageSessionStore(createMemoryStorage());
+    const store = new OpenCodeStorageSessionStore(
+      createMemoryStorage().storage,
+    );
     const clock = new ManualClock(30_000);
     const manager = new CairnSessionManager({
       store,

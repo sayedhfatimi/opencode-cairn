@@ -7,24 +7,13 @@ import {
   DEFAULT_BUDGET_CONFIG,
 } from "@sayedhfatimi/cairn/core";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
-import type { StorageLike } from "../src/types.js";
-
-function createMemoryStorage(): StorageLike {
-  const map = new Map<string, unknown>();
-  return {
-    get: async (key) => map.get(key),
-    set: async (key, value) => {
-      map.set(key, structuredClone(value));
-    },
-    remove: async (key) => {
-      map.delete(key);
-    },
-  };
-}
+import { createMemoryStorage } from "./helpers.js";
 
 describe("OpenCodeStorageSessionStore", () => {
   test("appends, loads, enforces optimistic concurrency, and persists cursors", async () => {
-    const store = new OpenCodeStorageSessionStore(createMemoryStorage());
+    const store = new OpenCodeStorageSessionStore(
+      createMemoryStorage().storage,
+    );
     const sid = asSessionId("oc-sess-1");
 
     expect(await store.exists(sid)).toBe(false);

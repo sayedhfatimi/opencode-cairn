@@ -1,0 +1,313 @@
+import { expect } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { CommandDefinition } from "@opencode/plugin/promise/command";
+import type { Context } from "@opencode/plugin/promise/plugin";
+import type {
+  SessionCompaction,
+  SessionContext,
+  SessionRequestMessage,
+} from "@opencode/plugin/promise/session";
+import type {
+  ToolContext,
+  Info as ToolInfo,
+} from "@opencode/plugin/promise/tool";
+import type { StorageLike } from "../src/types.js";
+
+/** In-memory OpenCode `StorageLike` (values are structured-cloned like real storage). */
+export function createMemoryStorage(): {
+  readonly storage: StorageLike;
+  readonly map: Map<string, unknown>;
+} {
+  const map = new Map<string, unknown>();
+  return {
+    map,
+    storage: {
+      get: async (key) => map.get(key),
+      set: async (key, value) => {
+        map.set(key, structuredClone(value));
+      },
+      remove: async (key) => {
+        map.delete(key);
+      },
+    },
+  };
+}
+
+export function userMsg(
+  text: string,
+  metadata?: Record<string, unknown>,
+): SessionRequestMessage {
+  return {
+    role: "user",
+    content: [{ type: "text", text }],
+    ...(metadata ? { metadata } : {}),
+  } as unknown as SessionRequestMessage;
+}
+
+export function assistantMsg(text: string): SessionRequestMessage {
+  return {
+    role: "assistant",
+    content: [{ type: "text", text }],
+  } as unknown as SessionRequestMessage;
+}
+
+export function assistantToolCallMsg(
+  id: string,
+  name: string,
+  input: unknown,
+): SessionRequestMessage {
+  return {
+    role: "assistant",
+    content: [
+      { type: "text", text: `Calling ${name}` },
+      { type: "tool-call", id, name, input },
+    ],
+  } as unknown as SessionRequestMessage;
+}
+
+export function toolResultMsg(
+  id: string,
+  name: string,
+  text: string,
+): SessionRequestMessage {
+  return {
+    role: "tool",
+    content: [
+      { type: "tool-result", id, name, result: { type: "text", value: text } },
+    ],
+  } as unknown as SessionRequestMessage;
+}
+
+/** A `context` hook event on an Anthropic model with a single base system part. */
+export function makeEvent(
+  sessionID: string,
+  messages: SessionRequestMessage[],
+  systemText = "You are OpenCode.",
+): SessionContext {
+  return {
+    sessionID,
+    agent: "build",
+    model: { providerID: "anthropic", id: "claude-sonnet-5-5" },
+    system: [{ type: "text", text: systemText }],
+    messages: messages.slice(),
+    options: {},
+    tools: {},
+  } as unknown as SessionContext;
+}
+
+export interface SyntheticNotice {
+  readonly sessionID: string;
+  readonly text: string;
+  readonly description?: string;
+  readonly metadata?: Record<string, unknown>;
+  readonly resume?: boolean;
+}
+
+/**
+ * One fake OpenCode plugin host: captures registered commands and tools, the `context`
+ * and `compaction` hooks and synthetic notices, and resolves parent sessions from
+ * `params.parents` (or `params.sessionGet`).
+ */
+export function createFakeHost(params?: {
+  readonly parents?: ReadonlyMap<string, string | undefined>;
+  readonly sessionGet?: (input: {
+    readonly sessionID: string;
+  }) => Promise<{ readonly id: string; readonly parentID?: string }>;
+}) {
+  const storage = new Map<string, unknown>();
+  const commands = new Map<string, CommandDefinition>();
+  const tools = new Map<string, ToolInfo>();
+  const synthetics: SyntheticNotice[] = [];
+  let contextHook:
+    | ((event: SessionContext) => Promise<void> | void)
+    | undefined;
+  let compactionHook:
+    | ((event: SessionCompaction) => Promise<void> | void)
+    | undefined;
+
+  const ctx = {
+    options: {},
+    storage: {
+      get: async (k: string) => storage.get(k),
+      set: async (k: string, v: unknown) => {
+        storage.set(k, structuredClone(v));
+      },
+      remove: async (k: string) => {
+        storage.delete(k);
+      },
+      scan: async () => ({ entries: [] }),
+    },
+    command: {
+      transform: async (
+        fn: (editor: { add(def: CommandDefinition): void }) => void,
+      ) => {
+        fn({
+          add: (def) => {
+            commands.set(def.name, def);
+          },
+        });
+        return {
+          dispose: async () => {
+            commands.clear();
+          },
+        };
+      },
+    },
+    tool: {
+      transform: async (
+        fn: (editor: { add(tool: ToolInfo): void }) => void,
+      ) => {
+        fn({
+          add: (tool) => {
+            tools.set(tool.name, tool);
+          },
+        });
+        return {
+          dispose: async () => {
+            tools.clear();
+          },
+        };
+      },
+    },
+    session: {
+      get: async (input: { readonly sessionID: string }) => {
+        if (params?.sessionGet !== undefined) {
+          return params.sessionGet(input);
+        }
+        const parentID = params?.parents?.get(input.sessionID);
+        return parentID !== undefined
+          ? { id: input.sessionID, parentID }
+          : { id: input.sessionID };
+      },
+      synthetic: async (input: SyntheticNotice) => {
+        synthetics.push(input);
+      },
+      hook: async (
+        name: string,
+        fn: (event: never) => Promise<void> | void,
+      ) => {
+        if (name === "context") contextHook = fn as typeof contextHook;
+        if (name === "compaction") compactionHook = fn as typeof compactionHook;
+        return {
+          dispose: async () => {
+            if (name === "context") contextHook = undefined;
+            if (name === "compaction") compactionHook = undefined;
+          },
+        };
+      },
+    },
+  } as unknown as Context;
+
+  function makeEventTools(): SessionContext["tools"] {
+    const map: SessionContext["tools"] = {
+      read: { description: "read", input: { type: "object" } },
+    };
+    for (const [name, info] of tools.entries()) {
+      map[name] = { description: info.description, input: info.input as never };
+    }
+    return map;
+  }
+
+  function makeContextEvent(
+    sessionID: string,
+    messages: SessionRequestMessage[],
+    providerID = "anthropic",
+    modelId = "claude-sonnet-5-5",
+  ): SessionContext {
+    return {
+      sessionID,
+      model: { providerID, id: modelId },
+      system: [{ type: "text", text: "OpenCode base system prompt" }],
+      messages,
+      tools: makeEventTools(),
+      options: {},
+    } as unknown as SessionContext;
+  }
+
+  const toolCtx = (sessionID: string): ToolContext =>
+    ({ sessionID }) as unknown as ToolContext;
+
+  return {
+    ctx,
+    storage,
+    commands,
+    tools,
+    synthetics,
+    makeContextEvent,
+    toolCtx,
+    runContext: async (event: SessionContext) => {
+      if (!contextHook) throw new Error("context hook not registered");
+      await contextHook(event);
+    },
+    /** Runs the compaction hook on `event`, or on a fresh base-system event for a sessionID. */
+    runCompaction: async (sessionIDOrEvent: string | SessionCompaction) => {
+      if (!compactionHook) throw new Error("compaction hook not registered");
+      const event =
+        typeof sessionIDOrEvent === "string"
+          ? ({
+              sessionID: sessionIDOrEvent,
+              system: [
+                { type: "text" as const, text: "OpenCode base system prompt" },
+              ],
+            } as unknown as SessionCompaction)
+          : sessionIDOrEvent;
+      await compactionHook(event);
+      return event;
+    },
+    runCommand: async (sessionID: string, text: string) => {
+      const cmd = commands.get("cairn");
+      if (!cmd) throw new Error("cairn command missing");
+      await cmd.execute({
+        sessionID,
+        prompt: { text },
+      } as never);
+      return synthetics[synthetics.length - 1]?.text ?? "";
+    },
+    runTool: async (
+      sessionID: string,
+      name: string,
+      input: Record<string, unknown>,
+    ) => {
+      const tool = tools.get(name);
+      if (!tool) throw new Error(`tool ${name} missing`);
+      const res = await tool.execute(input as never, toolCtx(sessionID));
+      return typeof res === "string"
+        ? res
+        : ((res as { content?: string }).content ?? "");
+    },
+  };
+}
+
+const UNDEFINED_MARKER = "<undefined>";
+
+/**
+ * Exact text dump for golden comparisons: JSON with 2-space indent that keeps key order
+ * and marks keys whose value is `undefined` (which plain `JSON.stringify` drops), so
+ * "present but undefined" and "absent" stay distinguishable.
+ */
+export function dump(value: unknown): string {
+  return `${JSON.stringify(
+    value,
+    (_key, v: unknown) => (v === undefined ? UNDEFINED_MARKER : v),
+    2,
+  )}\n`;
+}
+
+const GOLDEN_DIR = join(import.meta.dir, "golden", "__fixtures__");
+
+/**
+ * Compares `actual` byte-for-byte with `tests/golden/__fixtures__/<name>`. The fixtures
+ * were written from the v0.7.0 base; set `CAIRN_WRITE_GOLDENS=1` only to create a
+ * missing fixture, never to update an existing one in a refactor.
+ */
+export function expectGolden(name: string, actual: string): void {
+  const path = join(GOLDEN_DIR, name);
+  if (process.env.CAIRN_WRITE_GOLDENS === "1" && !existsSync(path)) {
+    writeFileSync(path, actual);
+  }
+  if (!existsSync(path)) {
+    throw new Error(`Missing golden fixture ${path}`);
+  }
+  expect(actual).toBe(readFileSync(path, "utf8"));
+}
