@@ -96,6 +96,8 @@ describe("closeAndAdvanceTask archiveRef", () => {
       stubLine: "Retry budget located",
     });
 
+    // Guard: the patched closeTask took effect, so this run took the fallback path.
+    expect(session.state.stubs.has(closed.stubId)).toBe(false);
     const expected = makeArchiveRef(toCairnSessionId(sid), closedTaskId);
     expect(closed.archiveRef).toBe(expected);
     expect(parseArchiveRef(closed.archiveRef)).toEqual({
