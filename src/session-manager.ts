@@ -14,8 +14,12 @@ import {
   type ResolvedArchiveContent,
   type RestoreOptions,
   type SessionSnapshot,
+  type StubId,
   type SummarizationPort,
   sanitizeBudgetPatch,
+  type TaskCloseOutcome,
+  type TaskId,
+  type TurnId,
 } from "@sayedhfatimi/cairn/core";
 import { isModelAuthored } from "./authority.js";
 import {
@@ -93,6 +97,43 @@ export interface SessionManagerOptions {
   readonly resolveParentSessionId?: ParentSessionResolver;
   /** Maximum cached live ContextSession handles retained in memory (default 64). */
   readonly maxCachedSessions?: number;
+}
+
+export interface CloseAndAdvanceTaskParams {
+  readonly outcome: TaskCloseOutcome;
+  readonly stubLine: string;
+  /** `"model_autonomous"` for the controller tools; omitted for human `/cairn` closes. */
+  readonly actor?: EpistemicAuthority;
+}
+
+export interface CloseAndAdvanceTaskResult {
+  readonly stubId: StubId;
+  /** The stub's first ArchiveRef (`cairn://<session>` when it has none). */
+  readonly archiveRef: string;
+  readonly promotedCount: number;
+  readonly pendingProposalCount: number;
+  readonly nextTaskId: TaskId;
+  /** OpenCode messages pruned from Zone 4 (the new `activeTaskStartIndex`). */
+  readonly prunedMessageCount: number;
+}
+
+/** Text of a recorded assistant turn or a tool exchange's preamble, else null. */
+function assistantTextOf(
+  session: ContextSession<RequestProjection>,
+  turnId: TurnId | undefined,
+): string | null {
+  const recorded =
+    turnId !== undefined ? session.state.turns.get(turnId) : undefined;
+  if (recorded?.turnGroup.kind === "assistant_turn") {
+    return recorded.turnGroup.content.map((b) => b.text).join("\n");
+  }
+  if (
+    recorded?.turnGroup.kind === "tool_exchange" &&
+    recorded.turnGroup.assistantPreamble !== undefined
+  ) {
+    return recorded.turnGroup.assistantPreamble.map((b) => b.text).join("\n");
+  }
+  return null;
 }
 
 export class CairnSessionManager {
@@ -323,7 +364,8 @@ export class CairnSessionManager {
 
   /**
    * Returns the cached live session (switching its provider when `modelId` changed), or
-   * resumes it from storage, or opens a new one. Callers hold the session's lock.
+   * resumes it from storage, or opens a new one. Takes no lock: callers that mutate the
+   * session hold it via runExclusive.
    */
   private async getCachedOrOpen(
     sessionID: string,
@@ -391,116 +433,136 @@ export class CairnSessionManager {
     await this.store.saveCursor(sessionID, cursor);
   }
 
-  async closeAndAdvanceTask(
-    sessionID: string,
-    params: {
-      readonly outcome: "completed" | "abandoned";
-      readonly stubLine: string;
-      readonly actor?: EpistemicAuthority;
+  /**
+   * Syncs the turns OpenCode showed the model before a close (from the last `context`
+   * hook) into the closing task. A model-invoked close keeps a fresh trailing user prompt
+   * out of it (`syncEndIndex` excludes it) when the model closed as its first action.
+   */
+  private async syncObservedTurnsBeforeClose(
+    session: ContextSession<RequestProjection>,
+    observed: readonly SessionRequestMessage[] | undefined,
+    cursor: OpenCodeSessionCursor,
+    isAutonomous: boolean,
+    position: {
+      readonly syncedMessageCount: number;
+      readonly nextTurnSeq: number;
     },
   ): Promise<{
-    readonly stubId: string;
-    readonly archiveRef: string;
-    readonly promotedCount: number;
-    readonly pendingProposalCount: number;
-    readonly nextTaskId: string;
-    readonly prunedMessageCount: number;
+    readonly syncEndIndex: number;
+    readonly syncedMessageCount: number;
+    readonly nextTurnSeq: number;
   }> {
+    let { syncedMessageCount, nextTurnSeq } = position;
+    if (observed === undefined || observed.length === 0) {
+      return { syncEndIndex: 0, syncedMessageCount, nextTurnSeq };
+    }
+    const safePrevStart = snapToAtomicBoundary(
+      observed,
+      Math.min(cursor.activeTaskStartIndex, observed.length),
+    );
+    const lastObserved = observed[observed.length - 1];
+    const preserveTrailingUser =
+      isAutonomous &&
+      observed.length - 1 > safePrevStart &&
+      lastObserved !== undefined &&
+      lastObserved.role === "user" &&
+      !isOpenCodeBackgroundResultMessage(lastObserved);
+    const syncEndIndex = preserveTrailingUser
+      ? observed.length - 1
+      : observed.length;
+    const syncSlice =
+      syncEndIndex < observed.length
+        ? observed.slice(0, syncEndIndex)
+        : observed;
+    const startFrom = Math.min(syncedMessageCount, syncSlice.length);
+    if (syncSlice.length > startFrom) {
+      const converted = convertOpenCodeMessagesToTurns(
+        syncSlice,
+        startFrom,
+        this.clock.now(),
+        nextTurnSeq,
+      );
+      await recordConvertedTurns(session, converted.turns);
+      syncedMessageCount = converted.nextSyncedCount;
+      nextTurnSeq = converted.nextTurnSeq;
+    }
+    return { syncEndIndex, syncedMessageCount, nextTurnSeq };
+  }
+
+  /**
+   * For a human `/cairn close`, records the final assistant reply that arrived after the
+   * last `context` hook (fetched from the host) so the closed task's archive is lossless.
+   * Best effort: host failures are ignored. Returns the next turn sequence.
+   */
+  private async syncTrailingAssistantReply(
+    sessionID: string,
+    session: ContextSession<RequestProjection>,
+    nextTurnSeq: number,
+  ): Promise<number> {
+    if (this.fetchTrailingAssistantText === undefined) {
+      return nextTurnSeq;
+    }
+    let turnSeq = nextTurnSeq;
+    try {
+      const activeTaskId = session.state.activeTaskId;
+      const activeTask =
+        activeTaskId !== null
+          ? session.state.tasks.get(activeTaskId)
+          : undefined;
+      // Skip when the active task has no recorded turns yet so closing an empty task
+      // never copies the previous closed task's final assistant reply into it.
+      if (activeTask !== undefined && activeTask.turnIds.length > 0) {
+        const trailingText = await this.fetchTrailingAssistantText(sessionID);
+        if (trailingText !== null && trailingText.trim().length > 0) {
+          const lastTurnId = activeTask.turnIds[activeTask.turnIds.length - 1];
+          if (assistantTextOf(session, lastTurnId) !== trailingText) {
+            turnSeq += 1;
+            await session.recordResponse({
+              kind: "assistant_turn",
+              turnId: formatCloseFinalTurnId(turnSeq),
+              content: [{ kind: "text", text: trailingText }],
+              timestamp: this.clock.now(),
+            });
+          }
+        }
+      }
+    } catch {
+      // Best-effort trailing sync; never block task closing on host API failure.
+    }
+    return turnSeq;
+  }
+
+  async closeAndAdvanceTask(
+    sessionID: string,
+    params: CloseAndAdvanceTaskParams,
+  ): Promise<CloseAndAdvanceTaskResult> {
     const session = await this.getCachedOrOpen(sessionID);
     const cursor = await this.loadCursor(sessionID);
-    let nextTurnSeq = Math.max(
-      cursor.nextTurnSeq ?? 0,
-      session.state.turns.size,
-    );
-    let syncedMessageCount = cursor.syncedMessageCount;
-
     const observed = this.observedMessages.get(sessionID);
     const isAutonomous = isModelAuthored(params.actor);
 
     // For model-invoked mid-turn close, `observed` contains every message sent to the
-    // model right before it emitted `A_call(cairn_close_task)`. Sync any unsynced prior
-    // turns into the closing task, while preserving a fresh trailing user prompt if the
-    // model called `cairn_close_task` as its first action on a new user task turn.
-    let preserveTrailingUser = false;
-    let syncEndIndex = observed?.length ?? 0;
-    if (observed !== undefined && observed.length > 0) {
-      const safePrevStart = snapToAtomicBoundary(
-        observed,
-        Math.min(cursor.activeTaskStartIndex, observed.length),
-      );
-      const lastObserved = observed[observed.length - 1];
-      preserveTrailingUser =
-        isAutonomous &&
-        observed.length - 1 > safePrevStart &&
-        lastObserved !== undefined &&
-        lastObserved.role === "user" &&
-        !isOpenCodeBackgroundResultMessage(lastObserved);
-      syncEndIndex = preserveTrailingUser
-        ? observed.length - 1
-        : observed.length;
-      const syncSlice =
-        syncEndIndex < observed.length
-          ? observed.slice(0, syncEndIndex)
-          : observed;
-      const startFrom = Math.min(syncedMessageCount, syncSlice.length);
-      if (syncSlice.length > startFrom) {
-        const converted = convertOpenCodeMessagesToTurns(
-          syncSlice,
-          startFrom,
-          this.clock.now(),
-          nextTurnSeq,
+    // model right before it emitted `A_call(cairn_close_task)`.
+    const synced = await this.syncObservedTurnsBeforeClose(
+      session,
+      observed,
+      cursor,
+      isAutonomous,
+      {
+        syncedMessageCount: cursor.syncedMessageCount,
+        nextTurnSeq: Math.max(
+          cursor.nextTurnSeq ?? 0,
+          session.state.turns.size,
+        ),
+      },
+    );
+    const nextTurnSeq = isAutonomous
+      ? synced.nextTurnSeq
+      : await this.syncTrailingAssistantReply(
+          sessionID,
+          session,
+          synced.nextTurnSeq,
         );
-        await recordConvertedTurns(session, converted.turns);
-        syncedMessageCount = converted.nextSyncedCount;
-        nextTurnSeq = converted.nextTurnSeq;
-      }
-    }
-
-    // For human `/cairn close`, also sync any trailing final assistant reply that arrived
-    // after the last `context` hook so the closed task archive is truly lossless.
-    if (!isAutonomous && this.fetchTrailingAssistantText !== undefined) {
-      try {
-        const activeTaskId = session.state.activeTaskId;
-        const activeTask =
-          activeTaskId !== null
-            ? session.state.tasks.get(activeTaskId)
-            : undefined;
-        // Skip when the active task has no recorded turns yet so closing an empty task
-        // never copies the previous closed task's final assistant reply into it.
-        if (activeTask !== undefined && activeTask.turnIds.length > 0) {
-          const trailingText = await this.fetchTrailingAssistantText(sessionID);
-          if (trailingText !== null && trailingText.trim().length > 0) {
-            const lastTurnId =
-              activeTask.turnIds[activeTask.turnIds.length - 1];
-            const lastRecorded =
-              lastTurnId !== undefined
-                ? session.state.turns.get(lastTurnId)
-                : undefined;
-            const lastRecordedText =
-              lastRecorded?.turnGroup.kind === "assistant_turn"
-                ? lastRecorded.turnGroup.content.map((b) => b.text).join("\n")
-                : lastRecorded?.turnGroup.kind === "tool_exchange" &&
-                    lastRecorded.turnGroup.assistantPreamble !== undefined
-                  ? lastRecorded.turnGroup.assistantPreamble
-                      .map((b) => b.text)
-                      .join("\n")
-                  : null;
-
-            if (lastRecordedText !== trailingText) {
-              nextTurnSeq += 1;
-              await session.recordResponse({
-                kind: "assistant_turn",
-                turnId: formatCloseFinalTurnId(nextTurnSeq),
-                content: [{ kind: "text", text: trailingText }],
-                timestamp: this.clock.now(),
-              });
-            }
-          }
-        }
-      } catch {
-        // Best-effort trailing sync; never block task closing on host API failure.
-      }
-    }
 
     const closed = await session.closeTask({
       outcome: params.outcome,
@@ -516,19 +578,18 @@ export class CairnSessionManager {
       observed?.length ?? 0,
       cursor.lastObservedMessageCount,
     );
-    const nextStart = isAutonomous
-      ? observed !== undefined && observed.length > 0
-        ? snapToAtomicBoundary(observed, syncEndIndex)
-        : knownCount
-      : knownCount;
+    const nextStart =
+      isAutonomous && observed !== undefined && observed.length > 0
+        ? snapToAtomicBoundary(observed, synced.syncEndIndex)
+        : knownCount;
 
     await this.saveCursor(sessionID, {
       ...withoutNudgeAnchor(cursor),
       nextTurnSeq,
       activeTaskStartIndex: nextStart,
       syncedMessageCount: isAutonomous
-        ? Math.min(syncedMessageCount, nextStart)
-        : syncedMessageCount,
+        ? Math.min(synced.syncedMessageCount, nextStart)
+        : synced.syncedMessageCount,
       lastObservedMessageCount: knownCount,
       pendingBoundaryAdvance: !isAutonomous,
     });
