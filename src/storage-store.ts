@@ -13,7 +13,7 @@ import {
   type SessionStore,
 } from "@sayedhfatimi/cairn/core";
 import {
-  INITIAL_CURSOR,
+  DEFAULT_OPENCODE_CURSOR,
   type OpenCodeSessionCursor,
   type StorageLike,
 } from "./types.js";
@@ -127,7 +127,7 @@ export class OpenCodeStorageSessionStore implements SessionStore {
   async loadCursor(sessionID: string): Promise<OpenCodeSessionCursor> {
     const raw = await this.storage.get(this.cursorKey(sessionID));
     if (raw === undefined || raw === null || typeof raw !== "object") {
-      return { ...INITIAL_CURSOR };
+      return { ...DEFAULT_OPENCODE_CURSOR };
     }
     const record = raw as Partial<OpenCodeSessionCursor>;
     return {

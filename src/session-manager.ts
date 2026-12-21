@@ -42,7 +42,7 @@ import { OpenCodeProviderAdapter } from "./provider-bridge.js";
 import type { OpenCodeStorageSessionStore } from "./storage-store.js";
 import {
   type CairnPluginOptions,
-  INITIAL_CURSOR,
+  DEFAULT_OPENCODE_CURSOR,
   type InheritedParentContext,
   type OpenCodeSessionCursor,
   withoutNudgeAnchor,
@@ -650,7 +650,7 @@ export class CairnSessionManager {
 
   async inspect(sessionID: string): Promise<OpenCodeInspection> {
     if (!(await this.hasActiveState(sessionID))) {
-      return { snapshot: null, cursor: { ...INITIAL_CURSOR } };
+      return { snapshot: null, cursor: { ...DEFAULT_OPENCODE_CURSOR } };
     }
     const session = await this.getCachedOrOpen(sessionID);
     const cursor = await this.loadCursor(sessionID);

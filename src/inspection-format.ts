@@ -5,7 +5,10 @@ import {
 import { INSPECT_MODEL_TAG, modelTag, ZONE_MODEL_TAG } from "./authority.js";
 import { DEFAULT_CACHE_TTL_MS } from "./config.js";
 import type { CairnSessionManager } from "./session-manager.js";
-import { INITIAL_CURSOR, type OpenCodeSessionCursor } from "./types.js";
+import {
+  DEFAULT_OPENCODE_CURSOR,
+  type OpenCodeSessionCursor,
+} from "./types.js";
 
 /** Living Plan characters shown in the inspect summary line. */
 const PLAN_PREVIEW_CHARS = 100;
@@ -32,7 +35,7 @@ function formatInheritedParent(opts: FormatInspectionOptions | undefined): {
   }
   return {
     inheritedFrom: opts.inheritedFrom,
-    summary: formatInspection(opts.parentSnapshot, INITIAL_CURSOR, {
+    summary: formatInspection(opts.parentSnapshot, DEFAULT_OPENCODE_CURSOR, {
       ...(opts.nowMs !== undefined ? { nowMs: opts.nowMs } : {}),
       ...(opts.cacheTTLMs !== undefined ? { cacheTTLMs: opts.cacheTTLMs } : {}),
     }),

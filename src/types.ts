@@ -75,7 +75,7 @@ export interface OpenCodeSessionCursor extends HarnessCursorBase {
   readonly turnSeqFloor?: number;
 }
 
-export const INITIAL_CURSOR: OpenCodeSessionCursor = {
+export const DEFAULT_OPENCODE_CURSOR: OpenCodeSessionCursor = {
   activeTaskStartIndex: 0,
   syncedMessageCount: 0,
   lastObservedMessageCount: 0,
