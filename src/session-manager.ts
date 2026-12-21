@@ -9,6 +9,7 @@ import {
   defaultClock,
   type EpistemicAuthority,
   KeyedMutex,
+  makeArchiveRef,
   parseArchiveRef,
   type RequestProjection,
   type ResolvedArchiveContent,
@@ -121,8 +122,11 @@ export interface CloseAndAdvanceTaskParams {
 
 export interface CloseAndAdvanceTaskResult {
   readonly stubId: StubId;
-  /** The stub's first ArchiveRef (`cairn://<session>` when it has none). */
-  readonly archiveRef: string;
+  /**
+   * The closed stub's first ArchiveRef; when the stub is missing from state, the ref core
+   * writes for the closed task (`cairn://<session>/<closedTaskId>`).
+   */
+  readonly archiveRef: ArchiveRef;
   readonly promotedCount: number;
   readonly pendingProposalCount: number;
   readonly nextTaskId: TaskId;
@@ -580,11 +584,17 @@ export class CairnSessionManager {
           synced.nextTurnSeq,
         );
 
+    // Captured before closing: core's own ArchiveRef names the task active at close.
+    const closedTaskId = session.state.activeTaskId;
     const closed = await session.closeTask({
       outcome: params.outcome,
       stubLine: params.stubLine,
       ...(params.actor !== undefined ? { actor: params.actor } : {}),
     });
+    if (closedTaskId === null) {
+      // Unreachable: closeTask throws when no task is active.
+      throw new Error("closeAndAdvanceTask: no task was active at close.");
+    }
     const stub = session.state.stubs.get(closed.stubId);
     const nextTaskId = await session.startTask(
       `Task ${session.state.stubs.size + 1}`,
@@ -612,7 +622,8 @@ export class CairnSessionManager {
     return {
       stubId: closed.stubId,
       archiveRef:
-        stub?.archiveRefs[0] ?? `cairn://${toCairnSessionId(sessionID)}`,
+        stub?.archiveRefs[0] ??
+        makeArchiveRef(toCairnSessionId(sessionID), closedTaskId),
       promotedCount: closed.promotedPinIds.length,
       pendingProposalCount: closed.pendingProposals.length,
       nextTaskId,

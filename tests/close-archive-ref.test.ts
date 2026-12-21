@@ -72,9 +72,9 @@ describe("closeAndAdvanceTask archiveRef", () => {
       stubLine: "Retry budget located",
     });
 
-    expect(closed.archiveRef).toBe(
-      session.state.stubs.get(closed.stubId)?.archiveRefs[0] ?? "",
-    );
+    const stub = session.state.stubs.get(closed.stubId);
+    expect(stub).toBeDefined();
+    expect<string | undefined>(closed.archiveRef).toBe(stub?.archiveRefs[0]);
     expect(closed.archiveRef).toBe(
       makeArchiveRef(toCairnSessionId(sid), closedTaskId),
     );
