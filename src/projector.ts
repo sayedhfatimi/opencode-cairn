@@ -8,6 +8,7 @@ import {
   type CanonicalSessionState,
   type ContextSession,
   type HarnessHeader,
+  inferCacheWriteToReadRatio,
   type MaskableTurnClassifier,
   type RequestProjection,
   resolveZone4NudgeThreshold,
@@ -22,7 +23,6 @@ import {
   parseOpenCodeTurnId,
   toCairnToolCallIdSegment,
 } from "./ids.js";
-import { inferCacheWriteToReadRatio } from "./provider-bridge.js";
 import type { CairnPluginOptions, OpenCodeSessionCursor } from "./types.js";
 
 export type SystemPart = SessionContext["system"][number];
