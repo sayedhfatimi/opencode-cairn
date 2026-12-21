@@ -3,6 +3,7 @@ import type { ToolEditor } from "@opencode/plugin/promise/tool";
 import {
   type ArchiveRef,
   asPinId,
+  CAIRN_TOOL_NAMES,
   type ControllerMode,
   formatRestoreToolResult,
   parseArchiveRef,
@@ -41,14 +42,14 @@ function formatModelPinHygieneHint(snapshot: SessionSnapshot): string {
 }
 
 export const REVERSIBLE_CAIRN_TOOLS = [
-  "cairn_close_task",
-  "cairn_abandon_task",
+  CAIRN_TOOL_NAMES.closeTask,
+  CAIRN_TOOL_NAMES.abandonTask,
 ] as const;
 
 export const AUTONOMOUS_ONLY_CAIRN_TOOLS = [
-  "cairn_pin",
-  "cairn_unpin",
-  "cairn_supersede_pin",
+  CAIRN_TOOL_NAMES.pin,
+  CAIRN_TOOL_NAMES.unpin,
+  CAIRN_TOOL_NAMES.supersedePin,
 ] as const;
 
 export const ALL_CONTROLLER_CAIRN_TOOLS: readonly string[] = [
@@ -113,7 +114,7 @@ export function registerCairnTools(
   manager: CairnSessionManager,
 ): void {
   tools.add({
-    name: "cairn_inspect",
+    name: CAIRN_TOOL_NAMES.inspect,
     description:
       "Inspect cairn Living Plan, Pins, Lessons, archived Task Stubs (ArchiveRefs), pending proposals, and Zone 4 working-window / warm-vs-cold cache telemetry. Read-only; writes no project files (safe in plan mode).",
     options: { codemode: { idempotent: true } },
@@ -136,7 +137,7 @@ export function registerCairnTools(
   });
 
   tools.add({
-    name: "cairn_propose_pin",
+    name: CAIRN_TOOL_NAMES.proposePin,
     description:
       "Propose a durable Pin (settled decision, contract, or invariant) for /cairn approve. Modifies session context only; writes no project files (safe in plan mode).",
     input: {
@@ -180,7 +181,7 @@ export function registerCairnTools(
   });
 
   tools.add({
-    name: "cairn_propose_lesson",
+    name: CAIRN_TOOL_NAMES.proposeLesson,
     description:
       "Propose a durable cross-task Lesson for /cairn approve. Modifies session context only; writes no project files (safe in plan mode).",
     input: {
@@ -214,7 +215,7 @@ export function registerCairnTools(
   });
 
   tools.add({
-    name: "cairn_propose_plan_update",
+    name: CAIRN_TOOL_NAMES.proposePlanUpdate,
     description:
       "Propose a Zone 2 Living Plan update for /cairn approve. Modifies session context only; writes no project files (safe in plan mode).",
     input: {
@@ -258,7 +259,7 @@ export function registerCairnTools(
   });
 
   tools.add({
-    name: "cairn_restore",
+    name: CAIRN_TOOL_NAMES.restore,
     description:
       "Read-only lookup of archived content by ArchiveRef (cairn://<session>/<task>[/<turn>[/<toolCall>]]). ALWAYS pass `query` (e.g. 'term1|term2') or `includeToolOutputs: false` when searching archived tasks for specific values, IDs, or log lines instead of dumping large archives verbatim. Writes no project files (safe in plan mode).",
     options: { codemode: { idempotent: true } },
@@ -356,7 +357,7 @@ export function registerCairnTools(
   // --- Reversible-tier tools (filtered out of event.tools in "human" mode) ---
 
   tools.add({
-    name: "cairn_close_task",
+    name: CAIRN_TOOL_NAMES.closeTask,
     description:
       "Close and archive a completed task or sub-phase with a concise one-line stub, promoting any active in-place Pins to Zone 3 and pruning Zone 4 working context losslessly (restorable via cairn_restore). Safe mid-turn during long single-prompt investigations or subagents — you stay in the same turn with a clean window. Requires controllerMode 'reversible' or 'autonomous'. Writes no project files.",
     input: {
@@ -415,7 +416,7 @@ export function registerCairnTools(
   });
 
   tools.add({
-    name: "cairn_abandon_task",
+    name: CAIRN_TOOL_NAMES.abandonTask,
     description:
       "Abandon the current dead-end task with a concise one-line stub, archiving its transcript losslessly and resetting Zone 4. Requires controllerMode 'reversible' or 'autonomous'. Writes no project files.",
     input: {
@@ -469,7 +470,7 @@ export function registerCairnTools(
   // --- Autonomous-tier tools (filtered out of event.tools unless "autonomous") ---
 
   tools.add({
-    name: "cairn_pin",
+    name: CAIRN_TOOL_NAMES.pin,
     description:
       "Create an in-place [MODEL] Pin (settled finding, contract, or invariant) that stays in Zone 4 with zero prefix invalidation and promotes to Zone 3 on cairn_close_task. For rolling status or progress updates, prefer cairn_supersede_pin(oldPinId, ...) instead of stacking duplicate pins. Requires controllerMode 'autonomous'. Cannot mutate human Pins. Writes no project files.",
     input: {
@@ -532,7 +533,7 @@ export function registerCairnTools(
   });
 
   tools.add({
-    name: "cairn_unpin",
+    name: CAIRN_TOOL_NAMES.unpin,
     description:
       "Unpin an existing [MODEL] Pin by pinId. Strictly cannot unpin human-authored Pins. Requires controllerMode 'autonomous'. Writes no project files.",
     input: {
@@ -593,7 +594,7 @@ export function registerCairnTools(
   });
 
   tools.add({
-    name: "cairn_supersede_pin",
+    name: CAIRN_TOOL_NAMES.supersedePin,
     description:
       "Replace an existing [MODEL] Pin with updated content. Strictly cannot supersede human-authored Pins. Requires controllerMode 'autonomous'. Writes no project files.",
     input: {
