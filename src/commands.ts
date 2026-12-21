@@ -1,10 +1,11 @@
 import {
-  type ApprovalMode,
+  APPROVAL_MODES,
   type ArchiveRef,
   asPinId,
   asProposalId,
-  type ColdCacheMode,
-  type ControllerMode,
+  COLD_CACHE_MODES,
+  CONTROLLER_MODES,
+  isOneOf,
   parseArchiveRef,
 } from "@sayedhfatimi/cairn/core";
 import { classifyOpenCodeSyntheticTurn } from "./projector.js";
@@ -187,34 +188,34 @@ export async function executeCairnCommand(
   }
 
   if (sub === "mode") {
-    if (rest !== "strict" && rest !== "provisional") {
+    if (!isOneOf(APPROVAL_MODES, rest)) {
       return "Usage: /cairn mode <strict|provisional>";
     }
     return manager.runExclusive(sessionID, async () => {
       const session = await manager.getOrOpen(sessionID);
-      await session.setApprovalMode(rest as ApprovalMode);
+      await session.setApprovalMode(rest);
       return `Approval mode set to "${rest}".`;
     });
   }
 
   if (sub === "controller") {
-    if (rest !== "human" && rest !== "reversible" && rest !== "autonomous") {
+    if (!isOneOf(CONTROLLER_MODES, rest)) {
       return "Usage: /cairn controller <human|reversible|autonomous>";
     }
     return manager.runExclusive(sessionID, async () => {
       const session = await manager.getOrOpen(sessionID);
-      await session.setControllerMode(rest as ControllerMode);
+      await session.setControllerMode(rest);
       return `Controller mode set to "${rest}".`;
     });
   }
 
   if (sub === "cold-cache") {
-    if (rest !== "advisory" && rest !== "confirm") {
+    if (!isOneOf(COLD_CACHE_MODES, rest)) {
       return "Usage: /cairn cold-cache <advisory|confirm>";
     }
     return manager.runExclusive(sessionID, async () => {
       const session = await manager.getOrOpen(sessionID);
-      await session.setColdCacheMode(rest as ColdCacheMode);
+      await session.setColdCacheMode(rest);
       return `Cold-cache mode set to "${rest}".`;
     });
   }

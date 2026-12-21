@@ -13,6 +13,12 @@ export interface StorageLike {
   readonly remove: (key: string) => Promise<void>;
 }
 
+/** Accepted values of `CairnPluginOptions.inheritParentContext`. */
+export const INHERIT_PARENT_CONTEXT_MODES = ["readonly", "off"] as const;
+
+export type InheritParentContextMode =
+  (typeof INHERIT_PARENT_CONTEXT_MODES)[number];
+
 export interface CairnPluginOptions {
   /** Default approval mode for new sessions ("strict" | "provisional"). Defaults to "strict". */
   readonly approvalMode?: ApprovalMode;
@@ -23,7 +29,7 @@ export interface CairnPluginOptions {
    * Zones 2–3 read-only (and allow read-only `cairn_restore` against parent ArchiveRefs).
    * Defaults to "readonly" (zero-harm when the parent has no active cairn state).
    */
-  readonly inheritParentContext?: "readonly" | "off";
+  readonly inheritParentContext?: InheritParentContextMode;
   /** Default cold-cache guardrail mode ("advisory" | "confirm"). Defaults to "advisory". */
   readonly coldCacheMode?: ColdCacheMode;
   /** Default context window size when model catalog metadata is unavailable. Defaults to 200_000. */

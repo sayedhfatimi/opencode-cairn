@@ -2,6 +2,8 @@ import { Plugin } from "@opencode/plugin";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import {
   type Clock,
+  CONTROLLER_MODES,
+  isOneOf,
   resolveZone4NudgeThreshold,
 } from "@sayedhfatimi/cairn/core";
 import { executeCairnCommand } from "./commands.js";
@@ -26,7 +28,10 @@ import {
   filterEventToolsForControllerMode,
   registerCairnTools,
 } from "./tools.js";
-import type { CairnPluginOptions } from "./types.js";
+import {
+  type CairnPluginOptions,
+  INHERIT_PARENT_CONTEXT_MODES,
+} from "./types.js";
 
 function parsePluginOptions(raw: unknown): CairnPluginOptions {
   if (raw === null || raw === undefined || typeof raw !== "object") {
@@ -36,16 +41,13 @@ function parsePluginOptions(raw: unknown): CairnPluginOptions {
   const sanitized: Record<string, unknown> = { ...obj };
   if (
     obj.controllerMode !== undefined &&
-    obj.controllerMode !== "human" &&
-    obj.controllerMode !== "reversible" &&
-    obj.controllerMode !== "autonomous"
+    !isOneOf(CONTROLLER_MODES, obj.controllerMode)
   ) {
     delete sanitized.controllerMode;
   }
   if (
     obj.inheritParentContext !== undefined &&
-    obj.inheritParentContext !== "readonly" &&
-    obj.inheritParentContext !== "off"
+    !isOneOf(INHERIT_PARENT_CONTEXT_MODES, obj.inheritParentContext)
   ) {
     delete sanitized.inheritParentContext;
   }
