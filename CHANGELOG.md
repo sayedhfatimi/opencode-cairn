@@ -2,6 +2,24 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.8.0 (2026-12-21)
+
+Refactor pass 1. No behaviour change: tool names, descriptions and schemas, Zone 2–4 text, nudges, tool results, `/cairn` output and stored `cairn:cursor:*` records are byte-identical to 0.7.0 (pinned by golden tests generated from 0.7.0, and by a 460-session base-vs-head differential run).
+
+### Dependencies
+
+- Upgraded to `@sayedhfatimi/cairn@^0.9.0` and adopted its shared primitives in place of the plugin's private copies: `sanitizeIdSegment`, `sanitizeBudgetPatch`, `KeyedMutex`, `inferCacheWriteToReadRatio` / `ProjectionPassthroughAdapter` (behind `OpenCodeProviderAdapter`, still `id: "opencode"`), `formatRestoreToolResult`, `extractLegacyRestoreIds`, `isCairnRestoreToolName`, the cursor helpers, the mode tuples, `CAIRN_TOOL_NAMES` and `PROVISIONAL_MARKER`.
+
+### Exports
+
+- Added type exports: `CloseAndAdvanceTaskParams`, `CloseAndAdvanceTaskResult`, `FormatInspectionOptions`, `InheritParentContextMode`, `InheritedParentContext`, `InheritedSessionInspection`, `OpenCodeInspection`, `ProjectContextParams`, `ProjectInheritedParentContextParams`, `SystemPart`, `TrailingAssistantFetcher`. No export removed or renamed.
+
+### Internals
+
+- `projector.ts` split into `opencode-messages`, `zone-render`, `stage1-masks` and `pressure-nudge` modules; the `projector` ↔ `session-manager` import cycle is gone. Options and defaults resolve in one `config.ts`; tools and `/cairn` commands share their boilerplate helpers.
+- Private member names in the shipped types changed (`OpenCodeStorageSessionStore`, `CairnSessionManager`); only a subclass declaring a member of the same name would notice. `new OpenCodeProviderAdapter(undefined)` and tool inputs of `null`/`undefined` (rejected by the schema first) still throw `TypeError`, with different wording.
+- Tooling: `exactOptionalPropertyTypes` on, `lib: ["ES2022"]`, Biome import organising, `.env*` ignored; added `CLAUDE.md`.
+
 ## 0.7.0 (2026-12-21)
 
 ### Features & Behavior Changes
