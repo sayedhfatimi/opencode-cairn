@@ -150,16 +150,12 @@ export class CairnSessionManager {
     });
   }
 
-  private buildBudget(): BudgetConfig {
+  /** Returns the effective default BudgetConfig without opening or mutating storage. */
+  getEffectiveBudget(): BudgetConfig {
     return {
       ...DEFAULT_BUDGET_CONFIG,
       ...sanitizeBudgetPatch(this.pluginOptions.budget),
     };
-  }
-
-  /** Returns the effective default BudgetConfig without opening or mutating storage. */
-  getEffectiveBudget(): BudgetConfig {
-    return this.buildBudget();
   }
 
   async hasActiveState(sessionID: string): Promise<boolean> {
@@ -177,7 +173,7 @@ export class CairnSessionManager {
     if (!(await this.hasActiveState(sessionID))) {
       return this.pluginOptions.controllerMode ?? DEFAULT_CONTROLLER_MODE;
     }
-    const session = await this.getOrOpenUnlocked(sessionID);
+    const session = await this.getCachedOrOpen(sessionID);
     return session.state.controllerMode;
   }
 
@@ -268,7 +264,7 @@ export class CairnSessionManager {
         if (!(await this.hasActiveState(ancestorId))) {
           return null;
         }
-        const parentSession = await this.getOrOpenUnlocked(ancestorId);
+        const parentSession = await this.getCachedOrOpen(ancestorId);
         return parentSession.inspect();
       });
       if (parentSnapshot !== null && hasZone23Content(parentSnapshot)) {
@@ -297,7 +293,7 @@ export class CairnSessionManager {
             "No active cairn session archive exists for this session.",
           );
         }
-        const session = await this.getOrOpenUnlocked(sessionID);
+        const session = await this.getCachedOrOpen(sessionID);
         return session.readArchive(ref, options);
       });
     }
@@ -314,7 +310,7 @@ export class CairnSessionManager {
               `Parent session "${ancestorId}" has no active cairn archive.`,
             );
           }
-          const parentSession = await this.getOrOpenUnlocked(ancestorId);
+          const parentSession = await this.getCachedOrOpen(ancestorId);
           return parentSession.readArchive(ref, options);
         });
       }
@@ -325,7 +321,11 @@ export class CairnSessionManager {
     );
   }
 
-  private async getOrOpenUnlocked(
+  /**
+   * Returns the cached live session (switching its provider when `modelId` changed), or
+   * resumes it from storage, or opens a new one. Callers hold the session's lock.
+   */
+  private async getCachedOrOpen(
     sessionID: string,
     modelId?: string,
   ): Promise<ContextSession<RequestProjection>> {
@@ -359,7 +359,7 @@ export class CairnSessionManager {
           provider,
           summarizer: this.summarizer,
           clock: this.clock,
-          budget: this.buildBudget(),
+          budget: this.getEffectiveBudget(),
           approvalMode:
             this.pluginOptions.approvalMode ?? DEFAULT_APPROVAL_MODE,
           controllerMode:
@@ -377,7 +377,7 @@ export class CairnSessionManager {
     sessionID: string,
     modelId?: string,
   ): Promise<ContextSession<RequestProjection>> {
-    return this.getOrOpenUnlocked(sessionID, modelId);
+    return this.getCachedOrOpen(sessionID, modelId);
   }
 
   async loadCursor(sessionID: string): Promise<OpenCodeSessionCursor> {
@@ -406,7 +406,7 @@ export class CairnSessionManager {
     readonly nextTaskId: string;
     readonly prunedMessageCount: number;
   }> {
-    const session = await this.getOrOpenUnlocked(sessionID);
+    const session = await this.getCachedOrOpen(sessionID);
     const cursor = await this.loadCursor(sessionID);
     let nextTurnSeq = Math.max(
       cursor.nextTurnSeq ?? 0,
@@ -582,7 +582,7 @@ export class CairnSessionManager {
     if (!(await this.hasActiveState(sessionID))) {
       return { snapshot: null, cursor: { ...INITIAL_CURSOR } };
     }
-    const session = await this.getOrOpenUnlocked(sessionID);
+    const session = await this.getCachedOrOpen(sessionID);
     const cursor = await this.loadCursor(sessionID);
     return { snapshot: session.inspect(), cursor };
   }
