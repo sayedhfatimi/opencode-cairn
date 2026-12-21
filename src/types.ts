@@ -104,7 +104,7 @@ export const CAIRN_SYSTEM_METADATA_KEY = "cairnZone";
 export const CAIRN_CONTROL_METADATA_KEY = "cairnControl";
 
 export interface CairnControlMetadata {
-  readonly cairnControl?: boolean;
+  readonly [CAIRN_CONTROL_METADATA_KEY]?: boolean;
 }
 
 /** The nearest active ancestor session's read-only state, inherited by a child session. */
