@@ -1,11 +1,13 @@
 import {
   APPROVAL_MODES,
   type ApprovalMode,
+  type BudgetConfig,
   COLD_CACHE_MODES,
   CONTROLLER_MODES,
   type ColdCacheMode,
   type ControllerMode,
   isOneOf,
+  sanitizeBudgetPatch,
 } from "@sayedhfatimi/cairn/core";
 import {
   type CairnPluginOptions,
@@ -84,14 +86,24 @@ export function resolveDefaultCacheTTLMs(options: CairnPluginOptions): number {
  * Plugin options from OpenCode's raw `ctx.options`, with programmatic overrides on top.
  * Both layers go through `parsePluginOptions`, so an invalid override value is dropped and
  * the `opencode.jsonc` value (else the default) applies; a nullish override adds nothing.
+ * `budget` merges field by field, as in pi-cairn: each layer's valid fields (core
+ * `sanitizeBudgetPatch`), the override's on top; no valid field on either layer gives no
+ * `budget` key, so core's defaults apply.
  */
 export function resolvePluginOptions(
   raw: unknown,
   override?: CairnPluginOptions,
 ): CairnPluginOptions {
+  const { budget: configBudget, ...config } = parsePluginOptions(raw);
+  const { budget: overrideBudget, ...rest } = parsePluginOptions(override);
+  const budget: Partial<BudgetConfig> = {
+    ...sanitizeBudgetPatch(configBudget),
+    ...sanitizeBudgetPatch(overrideBudget),
+  };
   return {
-    ...parsePluginOptions(raw),
-    ...parsePluginOptions(override),
+    ...config,
+    ...rest,
+    ...(Object.keys(budget).length > 0 ? { budget } : {}),
   };
 }
 
@@ -115,9 +127,11 @@ const BOOLEAN_KEYS: ReadonlyArray<keyof CairnPluginOptions> = [
 /**
  * Plugin options with every invalid value dropped so the next layer (else the default)
  * applies: mode keys must be a known value, `autoMask` and `setCacheAffinity` booleans,
- * `defaultContextWindow` and `defaultCacheTTLMs` a finite number `> 0`. `budget` is left to core `sanitizeBudgetPatch` in the session
- * manager. Used for `ctx.options`, programmatic overrides and options handed straight to
- * the session manager; a nullish or non-object value gives `{}`.
+ * `defaultContextWindow` and `defaultCacheTTLMs` a finite number `> 0`. `budget` is kept
+ * as given: `resolvePluginOptions` merges it field by field and the session manager runs
+ * it through core `sanitizeBudgetPatch`. Used for `ctx.options`, programmatic overrides
+ * and options handed straight to the session manager; a nullish or non-object value
+ * gives `{}`.
  */
 export function parsePluginOptions(raw: unknown): CairnPluginOptions {
   if (raw === null || raw === undefined || typeof raw !== "object") {
