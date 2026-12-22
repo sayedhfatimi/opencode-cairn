@@ -41,11 +41,14 @@ export function resolveDefaultContextWindow(
     : DEFAULT_CONTEXT_WINDOW;
 }
 
-/** `defaultCacheTTLMs` when it is a finite number `>= 0`, else the default. */
+/**
+ * `defaultCacheTTLMs` when it is a finite number `> 0`, else the default (0, negatives,
+ * non-finite values and non-numbers all fall back to 5 minutes, as in pi-cairn).
+ */
 export function resolveDefaultCacheTTLMs(options: CairnPluginOptions): number {
   return typeof options.defaultCacheTTLMs === "number" &&
     Number.isFinite(options.defaultCacheTTLMs) &&
-    options.defaultCacheTTLMs >= 0
+    options.defaultCacheTTLMs > 0
     ? options.defaultCacheTTLMs
     : DEFAULT_CACHE_TTL_MS;
 }

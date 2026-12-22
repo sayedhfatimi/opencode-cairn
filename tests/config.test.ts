@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { parsePluginOptions, resolvePluginOptions } from "../src/config.js";
+import {
+  DEFAULT_CACHE_TTL_MS,
+  parsePluginOptions,
+  resolveDefaultCacheTTLMs,
+  resolvePluginOptions,
+} from "../src/config.js";
 import { toCairnSessionId } from "../src/ids.js";
 import { formatInspection } from "../src/inspection-format.js";
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
@@ -97,6 +102,39 @@ describe("plugin config validation", () => {
 
     test("leaves an absent key absent", () => {
       expect(parsePluginOptions({})).toEqual({});
+    });
+  });
+
+  describe("resolveDefaultCacheTTLMs", () => {
+    test("accepts a finite number > 0", () => {
+      for (const value of [1, 0.5, 60_000, 3_600_000]) {
+        expect(resolveDefaultCacheTTLMs({ defaultCacheTTLMs: value })).toBe(
+          value,
+        );
+      }
+    });
+
+    test("falls back to the 5-minute default for 0, negatives, non-finite and non-numbers", () => {
+      expect(DEFAULT_CACHE_TTL_MS).toBe(300_000);
+      const invalid: unknown[] = [
+        0,
+        -0,
+        -1,
+        -300_000,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+        "300000",
+        null,
+        true,
+        undefined,
+      ];
+      for (const value of invalid) {
+        expect(
+          resolveDefaultCacheTTLMs({ defaultCacheTTLMs: value as number }),
+        ).toBe(DEFAULT_CACHE_TTL_MS);
+      }
+      expect(resolveDefaultCacheTTLMs({})).toBe(DEFAULT_CACHE_TTL_MS);
     });
   });
 });

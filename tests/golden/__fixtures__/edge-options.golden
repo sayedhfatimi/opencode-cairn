@@ -2,7 +2,7 @@
   {
     "step": "junk",
     "output": {
-      "inspect": "cairn session: oc-gold-opts-junk (events=5, mode=provisional, controller=autonomous, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~2 working tok (compaction threshold 48000, nudge off) | idle 0s / 0s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: openai/gpt-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Options pin.",
+      "inspect": "cairn session: oc-gold-opts-junk (events=5, mode=provisional, controller=autonomous, coldCache=confirm)\nActive task: task-mywpiww0-1-0zik0zj (1 archived turns, Zone 4 pruned prefix=0 OpenCode msgs)\nWindow & Cache: ~2 working tok (compaction threshold 48000, nudge off) | idle 0s / 300s TTL (WARM)\nLiving Plan: (none)\nPins: 0 consolidated (Zone 3), 1 in-place (Zone 4)\nLessons: 0 | Task Stubs: 0 | Pending Proposals: 0\nMask Batches: 0 | Compactions: 0 | Restored Spans: 0\nPrefix FP: a7c3b5027920 | Model: openai/gpt-5\nIn-Place Mid-Task Pins (Zone 4 — promotes to Zone 3 on /cairn close):\n  - pin-mywpiww0-4-0zik0zj: Options pin.",
       "opened": {
         "eventId": "ev-mywpiww0-2-0zik0zj",
         "seq": 1,
