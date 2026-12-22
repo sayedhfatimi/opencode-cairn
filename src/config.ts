@@ -42,13 +42,34 @@ export function resolveDefaultContextWindow(
 }
 
 /**
- * `defaultCacheTTLMs` when it is a finite number `> 0`, else the default (0, negatives,
- * non-finite values and non-numbers all fall back to 5 minutes, as in pi-cairn).
+ * The `defaultCacheTTLMs` rule shared by every path that reaches core (ctx.options, a
+ * programmatic override, options handed straight to the session manager): only a finite
+ * number `> 0` is accepted; 0, negatives, non-finite values and non-numbers are invalid.
  */
+export function isValidCacheTTLMs(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * `options` without an invalid `defaultCacheTTLMs`, so the next config layer (else the
+ * 5-minute default) applies; returned unchanged when the value is absent or valid.
+ */
+export function dropInvalidCacheTTL(
+  options: CairnPluginOptions,
+): CairnPluginOptions {
+  if (
+    options.defaultCacheTTLMs === undefined ||
+    isValidCacheTTLMs(options.defaultCacheTTLMs)
+  ) {
+    return options;
+  }
+  const { defaultCacheTTLMs: _invalid, ...rest } = options;
+  return rest;
+}
+
+/** `defaultCacheTTLMs` when it is valid (`isValidCacheTTLMs`), else the 5-minute default. */
 export function resolveDefaultCacheTTLMs(options: CairnPluginOptions): number {
-  return typeof options.defaultCacheTTLMs === "number" &&
-    Number.isFinite(options.defaultCacheTTLMs) &&
-    options.defaultCacheTTLMs > 0
+  return isValidCacheTTLMs(options.defaultCacheTTLMs)
     ? options.defaultCacheTTLMs
     : DEFAULT_CACHE_TTL_MS;
 }
@@ -60,7 +81,7 @@ export function resolvePluginOptions(
 ): CairnPluginOptions {
   return {
     ...parsePluginOptions(raw),
-    ...override,
+    ...(override !== undefined ? dropInvalidCacheTTL(override) : {}),
   };
 }
 
@@ -86,5 +107,5 @@ export function parsePluginOptions(raw: unknown): CairnPluginOptions {
       delete sanitized[key];
     }
   }
-  return sanitized as CairnPluginOptions;
+  return dropInvalidCacheTTL(sanitized as CairnPluginOptions);
 }
