@@ -477,6 +477,68 @@ describe("plugin config validation", () => {
     });
   });
 
+  describe("a budget override merges field by field over the opencode.jsonc budget", () => {
+    test("an override field wins, a field it leaves out keeps the config value", () => {
+      expect(
+        resolvePluginOptions(
+          {
+            budget: {
+              compactionThreshold: 40_000,
+              zone4NudgeThreshold: 30_000,
+            },
+          },
+          { budget: { compactionThreshold: 20_000 } },
+        ).budget,
+      ).toEqual({ compactionThreshold: 20_000, zone4NudgeThreshold: 30_000 });
+    });
+
+    test("an invalid override field keeps the config value, else core's default", () => {
+      expect(
+        resolvePluginOptions(
+          { budget: { compactionThreshold: 40_000 } },
+          {
+            budget: {
+              compactionThreshold: -1,
+              zone4NudgeThreshold: Number.NaN,
+            },
+          },
+        ).budget,
+      ).toEqual({ compactionThreshold: 40_000 });
+      expect(
+        resolvePluginOptions({ budget: { compactionThreshold: 40_000 } }, {
+          budget: "big",
+        } as never).budget,
+      ).toEqual({ compactionThreshold: 40_000 });
+    });
+
+    test("no valid budget field on either layer gives no budget key", () => {
+      const resolved = resolvePluginOptions(
+        { budget: { compactionThreshold: -5, bogus: 1 } },
+        { budget: null } as never,
+      );
+      expect("budget" in resolved).toBe(false);
+      expect("budget" in resolvePluginOptions({}, {})).toBe(false);
+    });
+
+    test("a valid single-layer budget is unchanged", () => {
+      const budget = { compactionThreshold: 40_000, zone4NudgeThreshold: 0 };
+      expect(resolvePluginOptions({ budget }).budget).toEqual(budget);
+      expect(resolvePluginOptions({}, { budget }).budget).toEqual(budget);
+    });
+
+    test("the session opens with the override field and the config field it left out", async () => {
+      const opened = await openedEvent(
+        {
+          budget: { compactionThreshold: 40_000, zone4NudgeThreshold: 30_000 },
+        },
+        { budget: { compactionThreshold: 20_000 } },
+      );
+      const budget = opened?.budget as Record<string, unknown>;
+      expect(budget.compactionThreshold).toBe(20_000);
+      expect(budget.zone4NudgeThreshold).toBe(30_000);
+    });
+  });
+
   describe("options handed straight to the session manager follow the config rules", () => {
     const DIRECT_MODE_CASES = [
       { key: "approvalMode", invalid: "loose", fallback: "strict" },
