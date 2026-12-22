@@ -258,6 +258,8 @@ Switch back to `"strict"` anytime with `/cairn mode strict`.
 | `summarizerModel`      | `undefined`      | Optional `{ providerID, id }` model ref for LLM-backed Stage-2 compaction & pin consolidation via OpenCode's stateless text generator                                                                                                                                                                                                                                    |
 | `budget`               | `cairn` defaults | Partial `BudgetConfig` overrides (`compactionThreshold`, `zone4NudgeThreshold` — defaults to 75% of `compactionThreshold` = `36000`, set `0` to disable — `maskRecencyTurns`, `minMaskTargetTokens`, `minReclaimTokens`, `lessonsCap`, `pinsSoftCap`, `minWorkingHeadroom`, `coldCacheThresholdTokens`)                                                                  |
 
+Every option is checked by the same rules whether it comes from `opencode.jsonc`, a programmatic `optionsOverride` or options handed straight to the session manager: the mode options must be one of the values listed above, `defaultContextWindow` and `defaultCacheTTLMs` a finite number `> 0`, and each `budget` field must pass cairn core's budget check. An invalid mode, `defaultContextWindow` or `defaultCacheTTLMs` is ignored, so the `opencode.jsonc` value applies when an override is invalid, else the default; an invalid `budget` field is ignored and its cairn default applies.
+
 ---
 
 ## Provider & T3 Code Notes
