@@ -2,6 +2,18 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.8.3 (2026-12-22)
+
+### Fixes
+
+- Options passed in code (`optionsOverride`) and options handed straight to the session manager follow the same rules as `opencode.jsonc`: an invalid value is ignored and the config value, else the default, applies. Before, an invalid `controllerMode` override made `/cairn` commands fail, and an invalid `approvalMode` or `coldCacheMode` was persisted, so snapshots were rejected and each resume replayed the full log.
+
+### Changed
+
+- `autoMask` and `setCacheAffinity` must be booleans. **`autoMask: 0`, `""` or `null` used to turn masking off and now leave the config value or the default (on).**
+- A `budget` override merges field by field over the config budget, as in pi-cairn, instead of replacing it.
+- An override set to `undefined` no longer clears the config value (including `summarizerModel`).
+
 ## 0.8.2 (2026-12-22)
 
 ### Fixes
