@@ -30,13 +30,19 @@ export const DEFAULT_COLD_CACHE_MODE: ColdCacheMode = "advisory";
 /** Live ContextSession handles (and observed transcripts) kept in memory per plugin. */
 export const DEFAULT_MAX_CACHED_SESSIONS = 64;
 
-/** `defaultContextWindow` when it is a positive finite number, else the default. */
+/**
+ * The `defaultContextWindow` rule shared by every entry path (ctx.options, a programmatic
+ * override, options handed straight to the session manager): a finite number `> 0`.
+ */
+export function isValidContextWindow(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/** `defaultContextWindow` when it is valid (`isValidContextWindow`), else the default. */
 export function resolveDefaultContextWindow(
   options: CairnPluginOptions,
 ): number {
-  return typeof options.defaultContextWindow === "number" &&
-    Number.isFinite(options.defaultContextWindow) &&
-    options.defaultContextWindow > 0
+  return isValidContextWindow(options.defaultContextWindow)
     ? options.defaultContextWindow
     : DEFAULT_CONTEXT_WINDOW;
 }
@@ -74,14 +80,18 @@ export function resolveDefaultCacheTTLMs(options: CairnPluginOptions): number {
     : DEFAULT_CACHE_TTL_MS;
 }
 
-/** Plugin options from OpenCode's raw `ctx.options`, with programmatic overrides on top. */
+/**
+ * Plugin options from OpenCode's raw `ctx.options`, with programmatic overrides on top.
+ * Both layers go through `parsePluginOptions`, so an invalid override value is dropped and
+ * the `opencode.jsonc` value (else the default) applies; a nullish override adds nothing.
+ */
 export function resolvePluginOptions(
   raw: unknown,
   override?: CairnPluginOptions,
 ): CairnPluginOptions {
   return {
     ...parsePluginOptions(raw),
-    ...dropInvalidCacheTTL(override ?? {}),
+    ...parsePluginOptions(override),
   };
 }
 
@@ -96,6 +106,13 @@ const MODE_KEYS: ReadonlyArray<
   ["zone23Placement", ZONE23_PLACEMENTS],
 ];
 
+/**
+ * Plugin options with every invalid value dropped so the next layer (else the default)
+ * applies: mode keys must be a known value, `defaultContextWindow` and `defaultCacheTTLMs`
+ * a finite number `> 0`. `budget` is left to core `sanitizeBudgetPatch` in the session
+ * manager. Used for `ctx.options`, programmatic overrides and options handed straight to
+ * the session manager; a nullish or non-object value gives `{}`.
+ */
 export function parsePluginOptions(raw: unknown): CairnPluginOptions {
   if (raw === null || raw === undefined || typeof raw !== "object") {
     return {};
@@ -106,6 +123,12 @@ export function parsePluginOptions(raw: unknown): CairnPluginOptions {
     if (obj[key] !== undefined && !isOneOf(allowed, obj[key])) {
       delete sanitized[key];
     }
+  }
+  if (
+    obj.defaultContextWindow !== undefined &&
+    !isValidContextWindow(obj.defaultContextWindow)
+  ) {
+    delete sanitized.defaultContextWindow;
   }
   return dropInvalidCacheTTL(sanitized as CairnPluginOptions);
 }
