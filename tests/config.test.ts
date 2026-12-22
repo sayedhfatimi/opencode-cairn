@@ -155,6 +155,15 @@ describe("plugin config validation", () => {
       }
     });
 
+    test("a null optionsOverride from an untyped caller is ignored, as in 0.8.1", async () => {
+      expect(
+        await effectiveTtlLine(
+          { defaultCacheTTLMs: 60_000 },
+          null as unknown as Record<string, unknown>,
+        ),
+      ).toBe("idle 0s / 60s TTL");
+    });
+
     test("an invalid value on every layer gives the 5-minute default; a valid override wins over ctx.options", async () => {
       for (const value of INVALID_TTLS) {
         expect(await effectiveTtlLine({}, { defaultCacheTTLMs: value })).toBe(
