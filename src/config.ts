@@ -81,7 +81,7 @@ export function resolvePluginOptions(
 ): CairnPluginOptions {
   return {
     ...parsePluginOptions(raw),
-    ...(override !== undefined ? dropInvalidCacheTTL(override) : {}),
+    ...dropInvalidCacheTTL(override ?? {}),
   };
 }
 
