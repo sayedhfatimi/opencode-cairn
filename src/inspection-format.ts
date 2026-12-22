@@ -137,8 +137,10 @@ export function formatInspection(
       "Pending Proposals (use /cairn approve <id> or /cairn reject <id>):",
     );
     for (const prop of snapshot.pendingProposals) {
+      const suffix =
+        prop.payload.kind === "plan" ? ` (reason: ${prop.payload.reason})` : "";
       lines.push(
-        `  - ${prop.proposalId} (${prop.kind}): ${prop.payload.content}`,
+        `  - ${prop.proposalId} (${prop.kind}): ${prop.payload.content}${suffix}`,
       );
     }
   }
