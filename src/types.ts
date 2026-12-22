@@ -20,6 +20,11 @@ export const INHERIT_PARENT_CONTEXT_MODES = ["readonly", "off"] as const;
 export type InheritParentContextMode =
   (typeof INHERIT_PARENT_CONTEXT_MODES)[number];
 
+/** Accepted values of `CairnPluginOptions.zone23Placement`. */
+export const ZONE23_PLACEMENTS = ["auto", "system", "leading-message"] as const;
+
+export type Zone23Placement = (typeof ZONE23_PLACEMENTS)[number];
+
 export interface CairnPluginOptions {
   /** Default approval mode for new sessions ("strict" | "provisional"). Defaults to "strict". */
   readonly approvalMode?: ApprovalMode;
@@ -51,7 +56,7 @@ export interface CairnPluginOptions {
    * - "system": always append Zones 2–3 to `event.system`.
    * - "leading-message": always keep `event.system` immutable and place Zones 2–3 at `event.messages[0]`.
    */
-  readonly zone23Placement?: "auto" | "system" | "leading-message";
+  readonly zone23Placement?: Zone23Placement;
   /** Optional model ref string (e.g. { providerID: "anthropic", id: "claude-haiku-4-5" }) for Stage-2 compaction & consolidation. */
   readonly summarizerModel?: {
     readonly providerID: string;
