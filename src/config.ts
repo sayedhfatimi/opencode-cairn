@@ -1,5 +1,7 @@
 import {
+  APPROVAL_MODES,
   type ApprovalMode,
+  COLD_CACHE_MODES,
   CONTROLLER_MODES,
   type ColdCacheMode,
   type ControllerMode,
@@ -8,6 +10,7 @@ import {
 import {
   type CairnPluginOptions,
   INHERIT_PARENT_CONTEXT_MODES,
+  ZONE23_PLACEMENTS,
 } from "./types.js";
 
 /** Context window used when OpenCode's model catalog has none (`defaultContextWindow`). */
@@ -58,23 +61,27 @@ export function resolvePluginOptions(
   };
 }
 
+/** Mode keys checked against their allowed values; an invalid value is dropped so its default applies. */
+const MODE_KEYS: ReadonlyArray<
+  readonly [keyof CairnPluginOptions, readonly string[]]
+> = [
+  ["approvalMode", APPROVAL_MODES],
+  ["controllerMode", CONTROLLER_MODES],
+  ["coldCacheMode", COLD_CACHE_MODES],
+  ["inheritParentContext", INHERIT_PARENT_CONTEXT_MODES],
+  ["zone23Placement", ZONE23_PLACEMENTS],
+];
+
 export function parsePluginOptions(raw: unknown): CairnPluginOptions {
   if (raw === null || raw === undefined || typeof raw !== "object") {
     return {};
   }
   const obj = raw as Record<string, unknown>;
   const sanitized: Record<string, unknown> = { ...obj };
-  if (
-    obj.controllerMode !== undefined &&
-    !isOneOf(CONTROLLER_MODES, obj.controllerMode)
-  ) {
-    delete sanitized.controllerMode;
-  }
-  if (
-    obj.inheritParentContext !== undefined &&
-    !isOneOf(INHERIT_PARENT_CONTEXT_MODES, obj.inheritParentContext)
-  ) {
-    delete sanitized.inheritParentContext;
+  for (const [key, allowed] of MODE_KEYS) {
+    if (obj[key] !== undefined && !isOneOf(allowed, obj[key])) {
+      delete sanitized[key];
+    }
   }
   return sanitized as CairnPluginOptions;
 }
