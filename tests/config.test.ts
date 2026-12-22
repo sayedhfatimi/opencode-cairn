@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_CACHE_TTL_MS,
+  DEFAULT_CONTEXT_WINDOW,
   parsePluginOptions,
   resolveDefaultCacheTTLMs,
+  resolveDefaultContextWindow,
   resolvePluginOptions,
 } from "../src/config.js";
 import { toCairnSessionId } from "../src/ids.js";
@@ -11,6 +13,7 @@ import { createCairnPlugin } from "../src/plugin.js";
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
 import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
+import type { CairnPluginOptions } from "../src/types.js";
 import { createFakeHost, createMemoryStorage, userMsg } from "./helpers.js";
 
 /** The TTL the real plugin entry point resolves from `ctx.options` plus a programmatic override. */
@@ -31,6 +34,44 @@ async function effectiveTtlLine(
     await cleanup();
   }
   return /idle \d+s \/ \d+s TTL/.exec(String(inspect))?.[0];
+}
+
+/** The `SessionOpened` event the real plugin entry point persists for `ctx.options` plus an override. */
+async function openedEvent(
+  raw: unknown,
+  override?: Record<string, unknown>,
+): Promise<Record<string, unknown> | undefined> {
+  const host = createFakeHost({ options: raw });
+  const plugin = createCairnPlugin(
+    override !== undefined ? { optionsOverride: override } : undefined,
+  );
+  const cleanup = await plugin.setup(host.ctx);
+  const sid = "override-sess";
+  await host.runCommand(sid, "pin Override pin.");
+  if (typeof cleanup === "function") {
+    await cleanup();
+  }
+  const stream = host.storage.get(`cairn:stream:${sid}`) as
+    | { readonly events: ReadonlyArray<Record<string, unknown>> }
+    | undefined;
+  return stream?.events[0];
+}
+
+/** The `SessionOpened` event a session manager given `pluginOptions` directly persists. */
+async function managerOpenedEvent(
+  pluginOptions: Record<string, unknown>,
+): Promise<Record<string, unknown> | undefined> {
+  const { storage, map } = createMemoryStorage();
+  const manager = new CairnSessionManager({
+    store: new OpenCodeStorageSessionStore(storage),
+    summarizer: new OpenCodeSummarizer(),
+    pluginOptions: pluginOptions as CairnPluginOptions,
+  });
+  await manager.getOrOpen("direct-sess");
+  const stream = map.get("cairn:stream:direct-sess") as
+    | { readonly events: ReadonlyArray<Record<string, unknown>> }
+    | undefined;
+  return stream?.events[0];
 }
 
 describe("plugin config validation", () => {
@@ -235,6 +276,187 @@ describe("plugin config validation", () => {
         ).toBe(DEFAULT_CACHE_TTL_MS);
       }
       expect(resolveDefaultCacheTTLMs({})).toBe(DEFAULT_CACHE_TTL_MS);
+    });
+  });
+  describe("programmatic overrides follow the config rules", () => {
+    const MODE_CASES = [
+      { key: "approvalMode", valid: "provisional", invalid: "loose" },
+      { key: "controllerMode", valid: "human", invalid: "boss" },
+      { key: "coldCacheMode", valid: "confirm", invalid: "sometimes" },
+      { key: "inheritParentContext", valid: "off", invalid: "always" },
+      { key: "zone23Placement", valid: "system", invalid: "nowhere" },
+    ] as const;
+
+    for (const { key, valid, invalid } of MODE_CASES) {
+      test(`an invalid ${key} override falls back to the opencode.jsonc value, else the default`, () => {
+        expect(
+          resolvePluginOptions({ [key]: valid }, { [key]: invalid } as never),
+        ).toEqual({ [key]: valid });
+        const noConfig = resolvePluginOptions({}, { [key]: invalid } as never);
+        expect(noConfig).toEqual({});
+        expect(key in noConfig).toBe(false);
+      });
+    }
+
+    const PERSISTED_MODE_CASES = [
+      {
+        key: "approvalMode",
+        config: "provisional",
+        invalid: "loose",
+        fallback: "strict",
+      },
+      {
+        key: "controllerMode",
+        config: "reversible",
+        invalid: "boss",
+        fallback: "autonomous",
+      },
+      {
+        key: "coldCacheMode",
+        config: "confirm",
+        invalid: "sometimes",
+        fallback: "advisory",
+      },
+    ] as const;
+
+    for (const { key, config, invalid, fallback } of PERSISTED_MODE_CASES) {
+      test(`an invalid ${key} override is never persisted: the opencode.jsonc value, else the default, opens the session`, async () => {
+        expect(
+          (await openedEvent({ [key]: config }, { [key]: invalid }))?.[key],
+        ).toBe(config);
+        expect((await openedEvent({}, { [key]: invalid }))?.[key]).toBe(
+          fallback,
+        );
+      });
+    }
+
+    test("a valid override still wins over the opencode.jsonc value", async () => {
+      const opened = await openedEvent(
+        { approvalMode: "strict", coldCacheMode: "advisory" },
+        { approvalMode: "provisional", coldCacheMode: "confirm" },
+      );
+      expect(opened?.approvalMode).toBe("provisional");
+      expect(opened?.coldCacheMode).toBe("confirm");
+    });
+
+    const INVALID_WINDOWS: readonly unknown[] = [
+      0,
+      -0,
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "128000",
+      null,
+      true,
+    ];
+
+    test("an invalid defaultContextWindow override falls back to the opencode.jsonc value, else the default", () => {
+      for (const value of INVALID_WINDOWS) {
+        const overConfig = resolvePluginOptions(
+          { defaultContextWindow: 128_000 },
+          { defaultContextWindow: value as number },
+        );
+        expect(overConfig).toEqual({ defaultContextWindow: 128_000 });
+        expect(resolveDefaultContextWindow(overConfig)).toBe(128_000);
+
+        const noConfig = resolvePluginOptions(
+          {},
+          { defaultContextWindow: value as number },
+        );
+        expect(noConfig).toEqual({});
+        expect(resolveDefaultContextWindow(noConfig)).toBe(
+          DEFAULT_CONTEXT_WINDOW,
+        );
+      }
+      expect(
+        resolvePluginOptions(
+          { defaultContextWindow: 128_000 },
+          { defaultContextWindow: 64_000 },
+        ),
+      ).toEqual({ defaultContextWindow: 64_000 });
+    });
+
+    test("parsePluginOptions drops an invalid defaultContextWindow and keeps a valid one", () => {
+      for (const value of INVALID_WINDOWS) {
+        expect(
+          parsePluginOptions({ defaultContextWindow: value, autoMask: false }),
+        ).toEqual({ autoMask: false });
+      }
+      for (const value of [1, 0.5, 200_000, 1_000_000]) {
+        expect(parsePluginOptions({ defaultContextWindow: value })).toEqual({
+          defaultContextWindow: value,
+        });
+      }
+    });
+
+    test("a null or undefined optionsOverride leaves the opencode.jsonc options as parsed", async () => {
+      const raw = { approvalMode: "provisional", coldCacheMode: "nope" };
+      for (const override of [null, undefined]) {
+        expect(
+          resolvePluginOptions(raw, override as unknown as CairnPluginOptions),
+        ).toEqual({ approvalMode: "provisional" });
+      }
+      const opened = await openedEvent(
+        { approvalMode: "provisional" },
+        null as unknown as Record<string, unknown>,
+      );
+      expect(opened?.approvalMode).toBe("provisional");
+      expect(
+        (await openedEvent({ approvalMode: "provisional" }))?.approvalMode,
+      ).toBe("provisional");
+    });
+  });
+
+  describe("options handed straight to the session manager follow the config rules", () => {
+    const DIRECT_MODE_CASES = [
+      { key: "approvalMode", invalid: "loose", fallback: "strict" },
+      { key: "controllerMode", invalid: "boss", fallback: "autonomous" },
+      { key: "coldCacheMode", invalid: "sometimes", fallback: "advisory" },
+    ] as const;
+
+    for (const { key, invalid, fallback } of DIRECT_MODE_CASES) {
+      test(`an invalid ${key} is not persisted in SessionOpened; the default applies`, async () => {
+        expect((await managerOpenedEvent({ [key]: invalid }))?.[key]).toBe(
+          fallback,
+        );
+      });
+    }
+
+    test("an invalid controllerMode is not reported as an idle session's effective mode", async () => {
+      const manager = new CairnSessionManager({
+        store: new OpenCodeStorageSessionStore(createMemoryStorage().storage),
+        summarizer: new OpenCodeSummarizer(),
+        pluginOptions: {
+          controllerMode: "boss",
+        } as unknown as CairnPluginOptions,
+      });
+      expect(await manager.getEffectiveControllerMode("idle-sess")).toBe(
+        "autonomous",
+      );
+    });
+
+    test("valid options and a sanitised budget still reach the session unchanged", async () => {
+      const opened = await managerOpenedEvent({
+        approvalMode: "provisional",
+        controllerMode: "human",
+        coldCacheMode: "confirm",
+        budget: { compactionThreshold: 12_345, bogus: 1 },
+      });
+      expect(opened?.approvalMode).toBe("provisional");
+      expect(opened?.controllerMode).toBe("human");
+      expect(opened?.coldCacheMode).toBe("confirm");
+      const budget = opened?.budget as Record<string, unknown>;
+      expect(budget.compactionThreshold).toBe(12_345);
+      expect("bogus" in budget).toBe(false);
+    });
+
+    test("null or undefined pluginOptions from an untyped caller still open sessions with the defaults", async () => {
+      for (const options of [null, undefined]) {
+        const opened = await managerOpenedEvent(
+          options as unknown as Record<string, unknown>,
+        );
+        expect(opened?.approvalMode).toBe("strict");
+      }
     });
   });
 });

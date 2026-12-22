@@ -28,6 +28,7 @@ import {
   DEFAULT_COLD_CACHE_MODE,
   DEFAULT_CONTROLLER_MODE,
   DEFAULT_MAX_CACHED_SESSIONS,
+  parsePluginOptions,
   resolveDefaultCacheTTLMs,
   resolveDefaultContextWindow,
   SNAPSHOT_INTERVAL_EVENTS,
@@ -177,7 +178,8 @@ export class CairnSessionManager {
   constructor(options: SessionManagerOptions) {
     this.store = options.store;
     this.summarizer = options.summarizer;
-    this.pluginOptions = options.pluginOptions;
+    // Same per-key rules as config: an invalid value is dropped so its default applies.
+    this.pluginOptions = parsePluginOptions(options.pluginOptions);
     this.clock = options.clock ?? defaultClock;
     this.fetchTrailingAssistantText = options.fetchTrailingAssistantText;
     this.resolveParentSessionId = options.resolveParentSessionId;
