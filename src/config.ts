@@ -125,8 +125,8 @@ const BOOLEAN_KEYS: ReadonlyArray<keyof CairnPluginOptions> = [
 ];
 
 /**
- * Plugin options with every invalid value dropped so the next layer (else the default)
- * applies: mode keys must be a known value, `autoMask` and `setCacheAffinity` booleans,
+ * Plugin options with every invalid or `undefined` value dropped so the next layer (else
+ * the default) applies: mode keys must be a known value, `autoMask` and `setCacheAffinity` booleans,
  * `defaultContextWindow` and `defaultCacheTTLMs` a finite number `> 0`. `budget` is kept
  * as given: `resolvePluginOptions` merges it field by field and the session manager runs
  * it through core `sanitizeBudgetPatch`. Used for `ctx.options`, programmatic overrides
@@ -139,6 +139,12 @@ export function parsePluginOptions(raw: unknown): CairnPluginOptions {
   }
   const obj = raw as Record<string, unknown>;
   const sanitized: Record<string, unknown> = { ...obj };
+  // An absent value never overrides the layer below: `{ key: undefined }` is dropped.
+  for (const key of Object.keys(sanitized)) {
+    if (sanitized[key] === undefined) {
+      delete sanitized[key];
+    }
+  }
   for (const [key, allowed] of MODE_KEYS) {
     if (obj[key] !== undefined && !isOneOf(allowed, obj[key])) {
       delete sanitized[key];
