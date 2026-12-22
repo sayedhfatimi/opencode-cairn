@@ -407,6 +407,76 @@ describe("plugin config validation", () => {
     });
   });
 
+  describe("boolean options must be booleans on every path", () => {
+    const BOOLEAN_KEYS = ["autoMask", "setCacheAffinity"] as const;
+    const INVALID_BOOLEANS: readonly unknown[] = [
+      "false",
+      "true",
+      "yes",
+      "",
+      0,
+      1,
+      null,
+      {},
+      [],
+    ];
+
+    for (const key of BOOLEAN_KEYS) {
+      test(`parsePluginOptions keeps a boolean ${key} and drops anything else`, () => {
+        for (const value of [true, false]) {
+          expect(parsePluginOptions({ [key]: value })).toEqual({
+            [key]: value,
+          });
+        }
+        for (const value of INVALID_BOOLEANS) {
+          const parsed = parsePluginOptions({
+            [key]: value,
+            approvalMode: "strict",
+          });
+          expect(parsed).toEqual({ approvalMode: "strict" });
+          expect(key in parsed).toBe(false);
+        }
+      });
+
+      test(`an invalid ${key} override falls back to the opencode.jsonc value, else the default`, () => {
+        for (const value of INVALID_BOOLEANS) {
+          for (const config of [true, false]) {
+            expect(
+              resolvePluginOptions({ [key]: config }, {
+                [key]: value,
+              } as never),
+            ).toEqual({ [key]: config });
+          }
+          const noConfig = resolvePluginOptions({}, { [key]: value } as never);
+          expect(noConfig).toEqual({});
+          expect(key in noConfig).toBe(false);
+        }
+        expect(resolvePluginOptions({ [key]: true }, { [key]: false })).toEqual(
+          { [key]: false },
+        );
+      });
+    }
+
+    test('autoMask: "false" from config leaves masking at its default; an override of "false" over config false gives false', () => {
+      expect(parsePluginOptions({ autoMask: "false" }).autoMask ?? true).toBe(
+        true,
+      );
+      expect(
+        resolvePluginOptions({ autoMask: false }, {
+          autoMask: "false",
+        } as never).autoMask,
+      ).toBe(false);
+    });
+
+    test('a setCacheAffinity: "yes" override over config true gives true', () => {
+      expect(
+        resolvePluginOptions({ setCacheAffinity: true }, {
+          setCacheAffinity: "yes",
+        } as never).setCacheAffinity,
+      ).toBe(true);
+    });
+  });
+
   describe("options handed straight to the session manager follow the config rules", () => {
     const DIRECT_MODE_CASES = [
       { key: "approvalMode", invalid: "loose", fallback: "strict" },

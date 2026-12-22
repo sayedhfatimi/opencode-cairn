@@ -106,10 +106,16 @@ const MODE_KEYS: ReadonlyArray<
   ["zone23Placement", ZONE23_PLACEMENTS],
 ];
 
+/** Keys that must be booleans; any other value is dropped so its default applies. */
+const BOOLEAN_KEYS: ReadonlyArray<keyof CairnPluginOptions> = [
+  "autoMask",
+  "setCacheAffinity",
+];
+
 /**
  * Plugin options with every invalid value dropped so the next layer (else the default)
- * applies: mode keys must be a known value, `defaultContextWindow` and `defaultCacheTTLMs`
- * a finite number `> 0`. `budget` is left to core `sanitizeBudgetPatch` in the session
+ * applies: mode keys must be a known value, `autoMask` and `setCacheAffinity` booleans,
+ * `defaultContextWindow` and `defaultCacheTTLMs` a finite number `> 0`. `budget` is left to core `sanitizeBudgetPatch` in the session
  * manager. Used for `ctx.options`, programmatic overrides and options handed straight to
  * the session manager; a nullish or non-object value gives `{}`.
  */
@@ -121,6 +127,11 @@ export function parsePluginOptions(raw: unknown): CairnPluginOptions {
   const sanitized: Record<string, unknown> = { ...obj };
   for (const [key, allowed] of MODE_KEYS) {
     if (obj[key] !== undefined && !isOneOf(allowed, obj[key])) {
+      delete sanitized[key];
+    }
+  }
+  for (const key of BOOLEAN_KEYS) {
+    if (obj[key] !== undefined && typeof obj[key] !== "boolean") {
       delete sanitized[key];
     }
   }
