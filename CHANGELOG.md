@@ -2,6 +2,17 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.8.2 (2026-12-22)
+
+### Fixes
+
+- An invalid `approvalMode`, `coldCacheMode` or `zone23Placement` in the plugin options is now ignored and the default applies. Before, an invalid approval or cold-cache mode was persisted in `SessionOpened`, so every snapshot was rejected, each resume replayed the full event log, and inspect showed the invalid mode.
+- `defaultCacheTTLMs` accepts only a finite number `> 0`, as in pi-cairn. **A config with `defaultCacheTTLMs: 0` now gets the 5-minute default**, and an invalid programmatic override falls back to the `opencode.jsonc` value.
+
+### Changed (model-visible)
+
+- `/cairn inspect` and `cairn_inspect` show a pending plan proposal's `(reason: …)`, matching pi-cairn.
+
 ## 0.8.1 (2026-12-21)
 
 ### Fixes
