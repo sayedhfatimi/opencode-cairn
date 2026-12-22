@@ -539,6 +539,47 @@ describe("plugin config validation", () => {
     });
   });
 
+  describe("an undefined override value falls back like an invalid one", () => {
+    const CASES = [
+      { key: "approvalMode", config: "provisional" },
+      { key: "zone23Placement", config: "system" },
+      { key: "defaultContextWindow", config: 128_000 },
+      { key: "defaultCacheTTLMs", config: 60_000 },
+      { key: "autoMask", config: false },
+      { key: "setCacheAffinity", config: true },
+    ] as const;
+
+    for (const { key, config } of CASES) {
+      test(`an override of ${key}: undefined keeps the opencode.jsonc value`, () => {
+        const resolved = resolvePluginOptions({ [key]: config }, {
+          [key]: undefined,
+        } as never);
+        expect(resolved).toEqual({ [key]: config });
+      });
+    }
+
+    test("parsePluginOptions drops undefined-valued keys", () => {
+      const parsed = parsePluginOptions({
+        approvalMode: undefined,
+        autoMask: undefined,
+        summarizerModel: undefined,
+      });
+      expect(parsed).toEqual({});
+      expect(Object.keys(parsed)).toEqual([]);
+    });
+
+    test("an approvalMode: undefined override opens the session with the opencode.jsonc value", async () => {
+      expect(
+        (
+          await openedEvent(
+            { approvalMode: "provisional" },
+            { approvalMode: undefined },
+          )
+        )?.approvalMode,
+      ).toBe("provisional");
+    });
+  });
+
   describe("options handed straight to the session manager follow the config rules", () => {
     const DIRECT_MODE_CASES = [
       { key: "approvalMode", invalid: "loose", fallback: "strict" },
