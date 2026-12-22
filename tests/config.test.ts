@@ -7,10 +7,31 @@ import {
 } from "../src/config.js";
 import { toCairnSessionId } from "../src/ids.js";
 import { formatInspection } from "../src/inspection-format.js";
+import { createCairnPlugin } from "../src/plugin.js";
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
 import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
-import { createMemoryStorage } from "./helpers.js";
+import { createFakeHost, createMemoryStorage, userMsg } from "./helpers.js";
+
+/** The TTL the real plugin entry point resolves from `ctx.options` plus a programmatic override. */
+async function effectiveTtlLine(
+  raw: unknown,
+  override?: Record<string, unknown>,
+): Promise<string | undefined> {
+  const host = createFakeHost({ options: raw });
+  const plugin = createCairnPlugin(
+    override !== undefined ? { optionsOverride: override } : undefined,
+  );
+  const cleanup = await plugin.setup(host.ctx);
+  const sid = "ttl-sess";
+  await host.runCommand(sid, "pin TTL pin.");
+  await host.runContext(host.makeContextEvent(sid, [userMsg("Hello.")]));
+  const inspect = await host.runCommand(sid, "inspect");
+  if (typeof cleanup === "function") {
+    await cleanup();
+  }
+  return /idle \d+s \/ \d+s TTL/.exec(String(inspect))?.[0];
+}
 
 describe("plugin config validation", () => {
   test("invalid approvalMode / coldCacheMode from config fall back to the defaults, so the session's snapshot stays loadable", async () => {
@@ -110,6 +131,76 @@ describe("plugin config validation", () => {
       for (const value of [1, 0.5, 60_000, 3_600_000]) {
         expect(resolveDefaultCacheTTLMs({ defaultCacheTTLMs: value })).toBe(
           value,
+        );
+      }
+    });
+
+    const INVALID_TTLS: readonly unknown[] = [
+      0,
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "60000",
+      null,
+    ];
+
+    test("an invalid programmatic override is dropped so a valid ctx.options value still applies", async () => {
+      for (const value of INVALID_TTLS) {
+        expect(
+          await effectiveTtlLine(
+            { defaultCacheTTLMs: 60_000 },
+            { defaultCacheTTLMs: value },
+          ),
+        ).toBe("idle 0s / 60s TTL");
+      }
+    });
+
+    test("an invalid value on every layer gives the 5-minute default; a valid override wins over ctx.options", async () => {
+      for (const value of INVALID_TTLS) {
+        expect(await effectiveTtlLine({}, { defaultCacheTTLMs: value })).toBe(
+          "idle 0s / 300s TTL",
+        );
+        expect(await effectiveTtlLine({ defaultCacheTTLMs: value })).toBe(
+          "idle 0s / 300s TTL",
+        );
+        expect(
+          await effectiveTtlLine(
+            { defaultCacheTTLMs: value },
+            { defaultCacheTTLMs: 120_000 },
+          ),
+        ).toBe("idle 0s / 120s TTL");
+      }
+      expect(
+        await effectiveTtlLine(
+          { defaultCacheTTLMs: 60_000 },
+          { defaultCacheTTLMs: 120_000 },
+        ),
+      ).toBe("idle 0s / 120s TTL");
+    });
+
+    test("a session manager given an invalid defaultCacheTTLMs directly uses the 5-minute default and still opens sessions", async () => {
+      for (const value of INVALID_TTLS) {
+        const manager = new CairnSessionManager({
+          store: new OpenCodeStorageSessionStore(createMemoryStorage().storage),
+          summarizer: new OpenCodeSummarizer(),
+          pluginOptions: { defaultCacheTTLMs: value as number },
+        });
+        expect(manager.getDefaultCacheTTLMs()).toBe(DEFAULT_CACHE_TTL_MS);
+        const session = await manager.getOrOpen("ttl-mgr");
+        expect(session.inspect().sessionId).toBe(toCairnSessionId("ttl-mgr"));
+      }
+    });
+
+    test("resolvePluginOptions drops an invalid defaultCacheTTLMs from either layer", () => {
+      for (const value of INVALID_TTLS) {
+        expect(
+          resolvePluginOptions(
+            { defaultCacheTTLMs: 60_000 },
+            { defaultCacheTTLMs: value as number },
+          ),
+        ).toEqual({ defaultCacheTTLMs: 60_000 });
+        expect(resolvePluginOptions({ defaultCacheTTLMs: value }, {})).toEqual(
+          {},
         );
       }
     });
