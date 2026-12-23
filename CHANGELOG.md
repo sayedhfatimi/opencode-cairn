@@ -2,6 +2,28 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.11.0 (2026-12-23)
+
+Sweep of open tracker items. Still on `@sayedhfatimi/cairn` `^0.11.0`. **Persisted format change and downgrade note:** the event log is stored in segments (below). opencode-cairn 0.3.0–0.10.0 reads the new layout as a corrupt stream and fails open (full history, a warning on every request) until `/cairn reset`; don't downgrade below 0.3.0 without a `/cairn reset` first.
+
+### Changed (storage)
+
+- **The OpenCode event stream is segmented (R4-07).** A session's log is stored as a head at `cairn:stream:<sid>` plus segments at `cairn:stream-seg:<sid>:<n>` (at most 64 events or 128 KiB each), so an append rewrites only the last segment instead of the whole stream. A v0.10 stream is migrated in a single write on its first read or append. In a 1,000-step benchmark with 8 KB tool outputs, stream writes fell from about 9.9 GB to 146 MB; cold resume is unchanged.
+- **Automatic snapshots stop.** Existing snapshots are still used when present.
+- `/cairn reset` removes the stream head first, so a reset that crashes part-way leaves only unread segments behind.
+
+### Fixes
+
+- **`summarizerModel` is validated on every options path:** it must be a plain object with non-blank `providerID` and `id`, and `variant`, if set, a non-blank string. An invalid value is dropped; `null`, which used to reach OpenCode as `model: null`, is now ignored. The public type gains `variant?: string`.
+
+### Docs
+
+- `summarizerModel` currently has no effect: the plugin runs only Stage-1 masking and never calls its summarizer. The docs now say so.
+
+### CI
+
+- A second job checks the plugin against the newest `@sayedhfatimi/cairn` matching its range.
+
 ## 0.10.0 (2026-12-23)
 
 Review sweep, phase 2: history sync. **Now depends on `@sayedhfatimi/cairn` `^0.11.0`**, and with it brings in cairn 0.10.0's changes (see cairn's changelog). **Downgrade note:** once a session has withdrawn turns, opencode-cairn 0.9.0 or earlier can't replay its log and fails open (cairn stops shaping that session).
