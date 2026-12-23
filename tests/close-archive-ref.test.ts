@@ -194,6 +194,7 @@ describe("first close after an OpenCode restart, before any hook (R4-06 follow-u
   async function restartThenClose(
     controllerMode: "human" | "autonomous",
     sessionContext?: () => Promise<readonly unknown[]>,
+    stubs: readonly string[] = ["Retry budget located"],
   ) {
     const host = createFakeHost(
       sessionContext !== undefined ? { sessionContext } : {},
@@ -215,17 +216,34 @@ describe("first close after an OpenCode restart, before any hook (R4-06 follow-u
     });
     const dispose = await second.setup(host.ctx);
     try {
-      const closeOut = await host.runCommand(sid, "close Retry budget located");
-      const ref = closeOut.match(/ref: (cairn:\/\/[^,)\s]+)/)?.[1] ?? "";
+      const storageBefore = JSON.stringify([...host.storage.entries()]);
+      const closeOuts: string[] = [];
+      for (const stub of stubs) {
+        closeOuts.push(await host.runCommand(sid, `close ${stub}`));
+      }
+      const storageChanged =
+        JSON.stringify([...host.storage.entries()]) !== storageBefore;
+      const refs = closeOuts.map(
+        (out) => out.match(/ref: (cairn:\/\/[^,)\s]+)/)?.[1] ?? "",
+      );
       const next = host.makeContextEvent(sid, [
         ...TASK1,
         userMsg("[next task]"),
       ]);
       await host.runContext(next);
-      const restored = await host.runTool(sid, "cairn_restore", {
-        archiveRef: ref,
-      });
-      return { sent: JSON.stringify(next.messages), restored };
+      const restoredAll: string[] = [];
+      for (const ref of refs) {
+        restoredAll.push(
+          await host.runTool(sid, "cairn_restore", { archiveRef: ref }),
+        );
+      }
+      return {
+        sent: JSON.stringify(next.messages),
+        restored: restoredAll[0] ?? "",
+        restoredAll,
+        closeOuts,
+        storageChanged,
+      };
     } finally {
       await dispose?.();
     }
@@ -242,10 +260,24 @@ describe("first close after an OpenCode restart, before any hook (R4-06 follow-u
       expect(restored.includes("cairn session: inactive")).toBe(false);
     });
 
-    test(`${mode}: without a host transcript the close prunes nothing it could not archive`, async () => {
-      const { sent } = await restartThenClose(mode);
+    test(`${mode}: without a host transcript the close is refused and changes nothing`, async () => {
+      const { sent, closeOuts, storageChanged } = await restartThenClose(mode);
+      expect(closeOuts[0]).toContain("[cairn error]");
+      expect(closeOuts[0]).toContain("Send a message first");
+      expect(storageChanged).toBe(false);
       expect(sent.includes("UNARCHIVED_ANSWER_5150")).toBe(true);
       expect(sent.includes("[next task]")).toBe(true);
+    });
+
+    test(`${mode}: a second close in a row does not archive the host transcript again`, async () => {
+      const { restoredAll, closeOuts } = await restartThenClose(
+        mode,
+        async () => STORED.slice(),
+        ["First", "Second"],
+      );
+      expect(closeOuts[1]?.startsWith("Task completed")).toBe(true);
+      expect(restoredAll[0]?.includes("UNARCHIVED_ANSWER_5150")).toBe(true);
+      expect(restoredAll[1]?.includes("UNARCHIVED_ANSWER_5150")).toBe(false);
     });
   }
 });

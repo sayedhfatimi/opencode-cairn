@@ -244,6 +244,8 @@ export class CairnSessionManager {
     readonly SessionRequestMessage[]
   >();
   private readonly parentIdCache = new Map<string, string | null>();
+  /** Sessions whose host transcript a close in this process archived (until a hook observes them). */
+  private readonly hostArchivedSessions = new Map<string, true>();
   /**
    * The observed transcript (by reference) each session's last model close ran against. A
    * context hook replaces the observed list, so the same reference means the same in-flight
@@ -738,35 +740,50 @@ export class CairnSessionManager {
   }
 
   /**
-   * For a human close when this process has observed no transcript (e.g. after an OpenCode
-   * restart, before any `context` hook) and nothing is recorded or synced yet: records the
-   * host's stored transcript into the closing task. Returns whether it was archived; false
-   * when the host has none or the fetch fails (best effort).
+   * The host's stored transcript for a close that observed nothing (empty for a session with
+   * no messages yet), or null when the host cannot provide it or the fetch fails.
    */
-  private async archiveHostTranscriptBeforeClose(
+  private async fetchTranscriptForClose(
     sessionID: string,
-    session: ContextSession<RequestProjection>,
-    nextTurnSeq: number,
-  ): Promise<{ readonly archived: boolean; readonly nextTurnSeq: number }> {
+  ): Promise<readonly SessionRequestMessage[] | null> {
     if (this.fetchHostTranscript === undefined) {
-      return { archived: false, nextTurnSeq };
+      return null;
     }
     try {
-      const transcript = await this.fetchHostTranscript(sessionID);
-      if (transcript === null || transcript.length === 0) {
-        return { archived: false, nextTurnSeq };
-      }
-      const converted = convertOpenCodeMessagesToTurns(
-        transcript,
-        0,
-        this.clock.now(),
-        nextTurnSeq,
-      );
-      await recordConvertedTurns(session, converted.turns);
-      return { archived: true, nextTurnSeq: converted.nextTurnSeq };
+      return await this.fetchHostTranscript(sessionID);
     } catch {
-      return { archived: false, nextTurnSeq };
+      return null;
     }
+  }
+
+  /**
+   * True for a human close that has nothing to archive from this process: no transcript
+   * observed by a `context` hook, nothing synced, no host transcript archived by an earlier
+   * close here, and no turns recorded in the active task (e.g. after an OpenCode restart,
+   * before any hook). Opens no session for one that has no stored state.
+   */
+  private async isUnobservedClose(
+    sessionID: string,
+    cursor: OpenCodeSessionCursor,
+    isAutonomous: boolean,
+  ): Promise<boolean> {
+    if (
+      isAutonomous ||
+      this.observedMessages.has(sessionID) ||
+      this.hostArchivedSessions.has(sessionID) ||
+      cursor.syncedMessageCount > 0
+    ) {
+      return false;
+    }
+    if (!(await this.hasActiveState(sessionID))) {
+      return true;
+    }
+    const session = await this.getCachedOrOpen(sessionID);
+    const activeTaskId = session.state.activeTaskId;
+    return (
+      activeTaskId === null ||
+      (session.state.tasks.get(activeTaskId)?.turnIds.length ?? 0) === 0
+    );
   }
 
   /**
@@ -816,10 +833,24 @@ export class CairnSessionManager {
     sessionID: string,
     params: CloseAndAdvanceTaskParams,
   ): Promise<CloseAndAdvanceTaskResult> {
-    const session = await this.getCachedOrOpen(sessionID);
     const cursor = await this.loadCursor(sessionID);
     const observed = this.observedMessages.get(sessionID);
     const isAutonomous = isModelAuthored(params.actor);
+    // With nothing observed, the host transcript is the only record of what the close would
+    // prune: archive it, or refuse before anything is written.
+    const hostTranscript = (await this.isUnobservedClose(
+      sessionID,
+      cursor,
+      isAutonomous,
+    ))
+      ? await this.fetchTranscriptForClose(sessionID)
+      : undefined;
+    if (hostTranscript === null) {
+      throw new Error(
+        "nothing observed yet: cairn has not seen this session's messages since OpenCode started and could not read its stored transcript, so this close would archive nothing. Send a message first, then close.",
+      );
+    }
+    const session = await this.getCachedOrOpen(sessionID);
     if (
       isAutonomous &&
       observed !== undefined &&
@@ -845,32 +876,30 @@ export class CairnSessionManager {
         ),
       },
     );
-    // Nothing observed in this process and nothing recorded or synced: the host transcript
-    // is the only record of what the close would prune.
-    const activeTaskId = session.state.activeTaskId;
-    const unobserved =
-      !isAutonomous &&
-      observed === undefined &&
-      cursor.syncedMessageCount === 0 &&
-      (activeTaskId === null ||
-        (session.state.tasks.get(activeTaskId)?.turnIds.length ?? 0) === 0);
-    const fromHost = unobserved
-      ? await this.archiveHostTranscriptBeforeClose(
-          sessionID,
-          session,
-          synced.nextTurnSeq,
-        )
-      : { archived: false, nextTurnSeq: synced.nextTurnSeq };
-    // Never prune what was not archived: without the host transcript the next hook keeps it.
-    const keepUnarchived = unobserved && !fromHost.archived;
-    const nextTurnSeq =
-      isAutonomous || fromHost.archived
-        ? fromHost.nextTurnSeq
-        : await this.syncTrailingAssistantReply(
-            sessionID,
-            session,
-            synced.nextTurnSeq,
-          );
+    let nextTurnSeq = synced.nextTurnSeq;
+    if (hostTranscript !== undefined) {
+      const converted = convertOpenCodeMessagesToTurns(
+        hostTranscript,
+        0,
+        this.clock.now(),
+        nextTurnSeq,
+      );
+      await recordConvertedTurns(session, converted.turns);
+      nextTurnSeq = converted.nextTurnSeq;
+      // A further close before any hook must not archive the same transcript again.
+      setBoundedLru(
+        this.hostArchivedSessions,
+        sessionID,
+        true,
+        this.maxCachedSessions,
+      );
+    } else if (!isAutonomous) {
+      nextTurnSeq = await this.syncTrailingAssistantReply(
+        sessionID,
+        session,
+        nextTurnSeq,
+      );
+    }
 
     // Captured before closing: core's own ArchiveRef names the task active at close.
     const closedTaskId = session.state.activeTaskId;
@@ -913,7 +942,7 @@ export class CairnSessionManager {
         ? Math.min(synced.syncedMessageCount, nextStart)
         : synced.syncedMessageCount,
       lastObservedMessageCount: knownCount,
-      pendingBoundaryAdvance: !isAutonomous && !keepUnarchived,
+      pendingBoundaryAdvance: !isAutonomous,
     });
     return {
       stubId: closed.stubId,
@@ -939,6 +968,7 @@ export class CairnSessionManager {
     this.sessions.delete(sessionID);
     this.observedMessages.delete(sessionID);
     this.modelCloseObserved.delete(sessionID);
+    this.hostArchivedSessions.delete(sessionID);
     this.childInheritance.delete(sessionID);
     await this.store.clearSession(toCairnSessionId(sessionID), sessionID);
   }
@@ -1032,5 +1062,6 @@ export class CairnSessionManager {
     this.contextWindowCache.clear();
     this.childInheritance.clear();
     this.modelCloseObserved.clear();
+    this.hostArchivedSessions.clear();
   }
 }

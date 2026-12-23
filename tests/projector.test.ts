@@ -227,6 +227,8 @@ describe("projectOpenCodeContext", () => {
       summarizer: new OpenCodeSummarizer(),
       pluginOptions: {},
       clock,
+      // The host reports a session with no messages yet, so the close has nothing to archive.
+      fetchHostTranscript: async () => [],
     });
 
     const sid = "sess-gemini";
