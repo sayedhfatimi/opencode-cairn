@@ -82,18 +82,22 @@ async function handleContextEvent(
       }
 
       // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated,
-      // OR a reversible/autonomous session crosses its Zone 4 pressure nudge threshold),
-      // while still inheriting read-only parent Zones 2–3 when spawned as a child subagent.
+      // Zone 4 reaches compactionThreshold with autoMask on, OR a reversible/autonomous session
+      // crosses its Zone 4 pressure nudge threshold), while still inheriting read-only parent
+      // Zones 2–3 when spawned as a child subagent.
       if (!isActive) {
+        const budget = manager.getEffectiveBudget();
+        const approxTokens = estimateOpenCodeMessagesTokens(visibleMessages);
+        const shouldWakeForAutoMask =
+          (pluginOptions.autoMask ?? true) &&
+          approxTokens >= budget.compactionThreshold;
         const nudgeThreshold =
-          effectiveMode !== "human"
-            ? resolveZone4NudgeThreshold(manager.getEffectiveBudget())
-            : 0;
+          effectiveMode !== "human" ? resolveZone4NudgeThreshold(budget) : 0;
         const shouldWakeForNudge =
           nudgeThreshold > 0 &&
           isNudgeableOpenCodeTail(visibleMessages, 0) &&
-          estimateOpenCodeMessagesTokens(visibleMessages) >= nudgeThreshold;
-        if (!shouldWakeForNudge) {
+          approxTokens >= nudgeThreshold;
+        if (!shouldWakeForAutoMask && !shouldWakeForNudge) {
           if (inherited !== null) {
             projectInheritedParentContext({
               parentSnapshot: inherited.snapshot,
