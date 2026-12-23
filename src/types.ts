@@ -57,7 +57,13 @@ export interface CairnPluginOptions {
    * - "leading-message": always keep `event.system` immutable and place Zones 2–3 at `event.messages[0]`.
    */
   readonly zone23Placement?: Zone23Placement;
-  /** Optional model ref object (e.g. `{ providerID: "<provider>", id: "<model id>" }`) for Stage-2 compaction & consolidation. */
+  /**
+   * Optional model ref object (e.g. `{ providerID: "<provider>", id: "<model id>" }`) for
+   * OpenCode's text generator, used by the plugin's summarizer. Currently has no effect: the
+   * plugin never runs Stage-2 LLM compaction, pin distillation or pin consolidation (the
+   * context hook and `/cairn compact` run only deterministic Stage-1 masking), and
+   * `CairnSessionManager` never reads it (callers pass their own `summarizer`).
+   */
   readonly summarizerModel?: {
     readonly providerID: string;
     readonly id: string;
