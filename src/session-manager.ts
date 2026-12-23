@@ -196,6 +196,14 @@ export class CairnSessionManager {
   private readonly parentIdCache = new Map<string, string | null>();
   /** Catalog context window per model id (null: not in the catalog); failures are not kept. */
   private readonly contextWindowCache = new Map<string, number | null>();
+  /**
+   * Each child's inherited parent snapshot and the child task it was taken for (null: taken
+   * before the child had a cached task), kept in memory only.
+   */
+  private readonly childInheritance = new Map<
+    string,
+    { readonly taskId: TaskId | null; readonly context: InheritedParentContext }
+  >();
   /** The model id each live session's provider was built for. */
   private readonly providerModelIds = new WeakMap<
     ContextSession<RequestProjection>,
@@ -396,6 +404,49 @@ export class CairnSessionManager {
       }
     }
     return null;
+  }
+
+  /**
+   * The parent Zones 2–3 a child request carries: a snapshot of the nearest active
+   * ancestor's, taken when the child's task starts and kept until the child's active task
+   * changes, so parent pins, closes and approvals never rewrite the child's cached prompt
+   * mid-task. An inactive child keeps the snapshot from its first hook (its first task
+   * inherits it on activation); after a restart it is taken again. Only a snapshot with
+   * parent Zones 2–3 is kept, so a missing or failed lookup is retried on the next hook.
+   * Reads the child's cached state without its lock (callers take no lock first).
+   */
+  async getChildInheritedContext(
+    sessionID: string,
+  ): Promise<InheritedParentContext | null> {
+    const childTaskId =
+      this.sessions.get(sessionID)?.state.activeTaskId ?? null;
+    const kept = this.childInheritance.get(sessionID);
+    if (
+      kept !== undefined &&
+      (childTaskId === null ||
+        kept.taskId === null ||
+        kept.taskId === childTaskId)
+    ) {
+      setBoundedLru(
+        this.childInheritance,
+        sessionID,
+        { taskId: childTaskId ?? kept.taskId, context: kept.context },
+        this.maxCachedSessions,
+      );
+      return kept.context;
+    }
+    const fresh = await this.getInheritedParentSnapshot(sessionID);
+    if (fresh === null) {
+      this.childInheritance.delete(sessionID);
+      return null;
+    }
+    setBoundedLru(
+      this.childInheritance,
+      sessionID,
+      { taskId: childTaskId, context: fresh },
+      this.maxCachedSessions,
+    );
+    return fresh;
   }
 
   /**
@@ -713,6 +764,7 @@ export class CairnSessionManager {
   async resetSession(sessionID: string): Promise<void> {
     this.sessions.delete(sessionID);
     this.observedMessages.delete(sessionID);
+    this.childInheritance.delete(sessionID);
     await this.store.clearSession(toCairnSessionId(sessionID), sessionID);
   }
 
@@ -768,5 +820,6 @@ export class CairnSessionManager {
     this.observedMessages.clear();
     this.parentIdCache.clear();
     this.contextWindowCache.clear();
+    this.childInheritance.clear();
   }
 }

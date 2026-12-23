@@ -1218,3 +1218,88 @@ describe("opencode-cairn v0.5.0 autonomous controller, inheritance & background-
     }
   });
 });
+
+describe("child inheritance snapshot per child task (R4-05)", () => {
+  /** The inherited (parent) system parts a child request carried, as one string. */
+  const inheritedParts = (event: { system: readonly { text: string }[] }) =>
+    event.system
+      .map((p) => p.text)
+      .filter((t) => t.includes("inherited read-only from parent session"))
+      .join("\n---\n");
+
+  test("a parent pin never rewrites the child's inherited Zones 2–3 mid-task; the child re-takes them at its task boundary and after a restart", async () => {
+    const clock = new ManualClock(9_000_000);
+    const parents = new Map<string, string | undefined>([
+      ["child-snap", "parent-snap"],
+    ]);
+    const host = createFakeHost({ parents });
+    const plugin = createCairnPlugin({ clock });
+    const dispose = await plugin.setup(host.ctx);
+    const turns: SessionRequestMessage[] = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "Subtask: audit retries" }],
+      },
+    ] as unknown as SessionRequestMessage[];
+    const childContext = async (extra: string) => {
+      turns.push(
+        {
+          role: "assistant",
+          content: [{ type: "text", text: `ok ${extra}` }],
+        } as unknown as SessionRequestMessage,
+        {
+          role: "user",
+          content: [{ type: "text", text: extra }],
+        } as unknown as SessionRequestMessage,
+      );
+      const event = host.makeContextEvent("child-snap", turns.slice());
+      await host.runContext(event);
+      return event;
+    };
+    try {
+      await host.runCommand("parent-snap", "plan Parent plan: ship retries");
+      await host.runCommand("parent-snap", "pin PARENT_PIN_ONE");
+
+      // Inactive child: snapshot taken at its first hook.
+      const first = host.makeContextEvent("child-snap", turns.slice());
+      await host.runContext(first);
+      const sys1 = inheritedParts(first);
+      expect(sys1).toContain("PARENT_PIN_ONE");
+
+      await host.runCommand("parent-snap", "pin PARENT_PIN_TWO");
+      const second = await childContext("step 2");
+      expect(inheritedParts(second)).toBe(sys1);
+
+      // The child activates (its own pin): still the same inherited bytes.
+      await host.runTool("child-snap", "cairn_pin", { content: "CHILD_PIN" });
+      const third = await childContext("step 3");
+      expect(inheritedParts(third)).toBe(sys1);
+      await host.runCommand("parent-snap", "pin PARENT_PIN_THREE");
+      const fourth = await childContext("step 4");
+      expect(inheritedParts(fourth)).toBe(sys1);
+
+      // Child task boundary: the snapshot is re-taken.
+      await host.runTool("child-snap", "cairn_close_task", {
+        stubLine: "Retries audited",
+      });
+      const fifth = await childContext("next subtask");
+      expect(inheritedParts(fifth)).toContain("PARENT_PIN_THREE");
+      const sys5 = inheritedParts(fifth);
+      await host.runCommand("parent-snap", "pin PARENT_PIN_FOUR");
+      expect(inheritedParts(await childContext("step 6"))).toBe(sys5);
+    } finally {
+      await dispose?.();
+    }
+
+    // After a restart (same storage, new plugin) the snapshot is re-taken once.
+    const restarted = createCairnPlugin({ clock });
+    const disposeRestarted = await restarted.setup(host.ctx);
+    try {
+      const event = host.makeContextEvent("child-snap", turns.slice());
+      await host.runContext(event);
+      expect(inheritedParts(event)).toContain("PARENT_PIN_FOUR");
+    } finally {
+      await disposeRestarted?.();
+    }
+  });
+});
