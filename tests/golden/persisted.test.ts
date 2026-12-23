@@ -103,42 +103,57 @@ describe("golden: persisted OpenCode storage", () => {
     expectGolden("persisted-storage.golden", dump(Object.fromEntries(entries)));
   });
 
-  test("storage written by the base release reloads: inspect, inherit and project", async () => {
-    (Math.random as Mock<() => number>).mockReturnValue(0.25);
-    const raw = readFileSync(
-      join(import.meta.dir, "__fixtures__", "persisted-storage.golden"),
-      "utf8",
-    );
-    expect(raw.includes("<undefined>")).toBe(false);
-    const stored = JSON.parse(raw) as Record<string, unknown>;
-    const harness = await setupGoldenHost({
-      parents: new Map([["oc-gold-store-child", "oc-gold-store"]]),
+  /**
+   * `persisted-storage.golden` is the storage this release writes;
+   * `persisted-storage-v0.10.golden` is a frozen byte copy of what v0.10.0 wrote (one
+   * `events` array per stream), never regenerated. Both must reload to the same state.
+   */
+  for (const fixture of [
+    "persisted-storage.golden",
+    "persisted-storage-v0.10.golden",
+  ]) {
+    test(`storage from ${fixture} reloads: inspect, inherit and project`, async () => {
+      await expectReloadGolden(fixture);
     });
-    for (const [key, value] of Object.entries(stored)) {
-      harness.host.storage.set(key, value);
-    }
-    const sid = "oc-gold-store";
-    harness.log.push({
-      step: "/cairn inspect",
-      output: await harness.host.runCommand(sid, "inspect"),
-    });
-    harness.log.push({
-      step: "child context",
-      output: await runContextDump(harness, "oc-gold-store-child", [
-        userMsg("Child after reload."),
-      ]),
-    });
-    harness.log.push({
-      step: "context",
-      output: await runContextDump(harness, sid, [
-        userMsg("Task 4 after reload."),
-      ]),
-    });
-    harness.log.push({
-      step: "cursor",
-      output: harness.host.storage.get(`cairn:cursor:${sid}`),
-    });
-    await harness.cleanup();
-    expectGolden("persisted-reload.golden", dump(harness.log));
-  });
+  }
 });
+
+/** Loads `fixture` into a fresh host, then pins inspect, child and parent projections. */
+async function expectReloadGolden(fixture: string): Promise<void> {
+  (Math.random as Mock<() => number>).mockReturnValue(0.25);
+  const raw = readFileSync(
+    join(import.meta.dir, "__fixtures__", fixture),
+    "utf8",
+  );
+  expect(raw.includes("<undefined>")).toBe(false);
+  const stored = JSON.parse(raw) as Record<string, unknown>;
+  const harness = await setupGoldenHost({
+    parents: new Map([["oc-gold-store-child", "oc-gold-store"]]),
+  });
+  for (const [key, value] of Object.entries(stored)) {
+    harness.host.storage.set(key, value);
+  }
+  const sid = "oc-gold-store";
+  harness.log.push({
+    step: "/cairn inspect",
+    output: await harness.host.runCommand(sid, "inspect"),
+  });
+  harness.log.push({
+    step: "child context",
+    output: await runContextDump(harness, "oc-gold-store-child", [
+      userMsg("Child after reload."),
+    ]),
+  });
+  harness.log.push({
+    step: "context",
+    output: await runContextDump(harness, sid, [
+      userMsg("Task 4 after reload."),
+    ]),
+  });
+  harness.log.push({
+    step: "cursor",
+    output: harness.host.storage.get(`cairn:cursor:${sid}`),
+  });
+  await harness.cleanup();
+  expectGolden("persisted-reload.golden", dump(harness.log));
+}
