@@ -40,6 +40,7 @@ import {
   isOpenCodeBackgroundResultMessage,
   recordConvertedTurns,
   snapToAtomicBoundary,
+  withoutCairnControlMessages,
 } from "./opencode-messages.js";
 import { OpenCodeProviderAdapter } from "./provider-bridge.js";
 import type { OpenCodeStorageSessionStore } from "./storage-store.js";
@@ -766,6 +767,35 @@ export class CairnSessionManager {
     this.observedMessages.delete(sessionID);
     this.childInheritance.delete(sessionID);
     await this.store.clearSession(toCairnSessionId(sessionID), sessionID);
+  }
+
+  /**
+   * Records the visible messages OpenCode is about to compact that no `context` hook synced
+   * yet (e.g. the final assistant reply), so they reach the archive before the transcript is
+   * replaced by a summary. Starts at the cursor's `syncedMessageCount`; the cursor itself is
+   * left for `resetCursorAfterCompaction`, which raises the turn sequence past these turns.
+   */
+  async syncBeforeCompaction(
+    sessionID: string,
+    messages: readonly SessionRequestMessage[] | undefined,
+  ): Promise<void> {
+    // Hosts (or tests) that send no message list have nothing to sync.
+    if (!Array.isArray(messages)) {
+      return;
+    }
+    const cursor = await this.loadCursor(sessionID);
+    const visible = withoutCairnControlMessages(messages);
+    if (visible.length <= cursor.syncedMessageCount) {
+      return;
+    }
+    const session = await this.getCachedOrOpen(sessionID);
+    const converted = convertOpenCodeMessagesToTurns(
+      visible,
+      cursor.syncedMessageCount,
+      this.clock.now(),
+      Math.max(cursor.nextTurnSeq ?? 0, session.state.turns.size),
+    );
+    await recordConvertedTurns(session, converted.turns);
   }
 
   async resetCursorAfterCompaction(sessionID: string): Promise<void> {
