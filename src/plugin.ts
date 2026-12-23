@@ -77,9 +77,9 @@ async function handleContextEvent(
 
       const visibleMessages = withoutCairnControlMessages(event.messages);
       const isActive = await manager.hasActiveState(event.sessionID);
-      if (isActive || effectiveMode !== "human") {
-        manager.recordObservedMessages(event.sessionID, visibleMessages);
-      }
+      // In memory only, in every controller mode: a close (model or human `/cairn close`)
+      // archives what the model was last shown, even when cairn was not active yet.
+      manager.recordObservedMessages(event.sessionID, visibleMessages);
 
       // Fast-path zero-harm skip on unused sessions (no storage writes until cairn is activated,
       // Zone 4 reaches compactionThreshold with autoMask on, OR a reversible/autonomous session

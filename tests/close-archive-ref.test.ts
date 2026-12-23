@@ -6,6 +6,7 @@ import {
   parseArchiveRef,
 } from "@sayedhfatimi/cairn/core";
 import { toCairnSessionId } from "../src/ids.js";
+import { createCairnPlugin } from "../src/plugin.js";
 import { projectOpenCodeContext } from "../src/projector.js";
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
 import { CairnSessionManager } from "../src/session-manager.js";
@@ -13,6 +14,7 @@ import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
 import { registerCairnTools } from "../src/tools.js";
 import {
   assistantMsg,
+  createFakeHost,
   createMemoryStorage,
   makeEvent,
   userMsg,
@@ -117,5 +119,49 @@ describe("closeAndAdvanceTask archiveRef", () => {
     );
     expect(out?.content).toContain("ARCHIVED_ANSWER_7731");
     expect(out?.content).not.toContain("[cairn error]");
+  });
+});
+
+describe("human-mode first close (R4-06)", () => {
+  test("archives the transcript cairn had not activated for, so the stub restores it", async () => {
+    const host = createFakeHost();
+    const plugin = createCairnPlugin({
+      clock: new ManualClock(1_000),
+      optionsOverride: { controllerMode: "human" },
+    });
+    const dispose = await plugin.setup(host.ctx);
+    try {
+      const sid = "sess-human-first-close";
+      const task1 = [
+        userMsg("Where is the retry budget set?"),
+        assistantMsg("UNARCHIVED_ANSWER_5150: in config/retry.ts."),
+      ];
+      // cairn is not active yet: the hook passes through and writes nothing.
+      await host.runContext(host.makeContextEvent(sid, task1.slice()));
+      expect(host.storage.size).toBe(0);
+
+      const closeOut = await host.runCommand(sid, "close Retry budget located");
+      const ref = closeOut.match(/ref: (cairn:\/\/[^,)\s]+)/)?.[1] ?? "";
+      expect(ref).not.toBe("");
+
+      // The next prompt prunes task 1 from the request...
+      const next = host.makeContextEvent(sid, [
+        ...task1,
+        userMsg("[next task]"),
+      ]);
+      await host.runContext(next);
+      expect(JSON.stringify(next.messages)).not.toContain(
+        "UNARCHIVED_ANSWER_5150",
+      );
+
+      // ...so the stub's ArchiveRef must restore it.
+      const restored = await host.runTool(sid, "cairn_restore", {
+        archiveRef: ref,
+      });
+      expect(restored).toContain("Where is the retry budget set?");
+      expect(restored).toContain("UNARCHIVED_ANSWER_5150");
+    } finally {
+      await dispose?.();
+    }
   });
 });
