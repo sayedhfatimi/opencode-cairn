@@ -653,6 +653,13 @@ describe("plugin config validation", () => {
       { providerID: 1, id: "model-a" },
       { providerID: "provider-a", id: null },
       Object.assign(new (class ModelRef {})(), VALID),
+      { providerID: "   ", id: "model-a" },
+      { providerID: "provider-a", id: " \t\n" },
+      { ...VALID, variant: "" },
+      { ...VALID, variant: "  " },
+      { ...VALID, variant: 1 },
+      { ...VALID, variant: null },
+      { ...VALID, variant: { name: "fast" } },
     ];
 
     /**
@@ -754,6 +761,30 @@ describe("plugin config validation", () => {
           { summarizerModel: OTHER },
         ),
       ).toEqual([OTHER]);
+    });
+
+    test("an absent or non-empty string variant is valid; other extra keys are ignored; values pass through unchanged", async () => {
+      const KEPT = [
+        { ...VALID, variant: "fast" },
+        { ...VALID, variant: undefined },
+        { ...VALID, label: 7 },
+        { providerID: " provider-a ", id: " model-a ", variant: " fast " },
+      ];
+      for (const value of KEPT) {
+        expect(parsePluginOptions({ summarizerModel: value })).toEqual({
+          summarizerModel: value,
+        } as never);
+        expect(
+          (
+            parsePluginOptions({ summarizerModel: value }) as never as {
+              summarizerModel: unknown;
+            }
+          ).summarizerModel,
+        ).toBe(value);
+        expect(await generatorModels({ summarizerModel: value })).toEqual([
+          value,
+        ]);
+      }
     });
 
     test("createOpenCodeTextGenerator builds no generator for a malformed value that skipped parsing", () => {
