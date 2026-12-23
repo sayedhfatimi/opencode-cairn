@@ -278,6 +278,24 @@ export async function projectOpenCodeContext(
     acknowledgeColdCache: params.cursor.acknowledgeNextColdCache === true,
   });
 
+  // OpenCode cannot hold a prompt, so a request blocked by ColdCacheConfirmation is sent
+  // anyway: it counts as acknowledged. Re-run prepareRequest with acknowledgeColdCache so its
+  // telemetry is recorded (later steps are warm) and Stage-1 masking sees a ready result.
+  // This request is still rendered from the blocked result (its cold-cache advisory).
+  const coldCacheBlock =
+    prepared.status === "blocked" &&
+    prepared.reason.kind === "ColdCacheConfirmation"
+      ? prepared
+      : null;
+  if (coldCacheBlock !== null) {
+    prepared = await session.prepareRequest(header, pendingInput, {
+      autoCompact: false,
+      acknowledgeColdCache: true,
+    });
+  }
+  const acknowledgeColdCache =
+    coldCacheBlock !== null || params.cursor.acknowledgeNextColdCache === true;
+
   const zone4TotalTokens =
     prepared.telemetry.zoneTokens.zone4WorkingMaterial +
     prepared.telemetry.zoneTokens.pendingInput;
@@ -308,7 +326,7 @@ export async function projectOpenCodeContext(
     if (masked.stage1MaskedCount > 0) {
       prepared = await session.prepareRequest(header, pendingInput, {
         autoCompact: false,
-        acknowledgeColdCache: params.cursor.acknowledgeNextColdCache === true,
+        acknowledgeColdCache,
       });
     }
   }
@@ -357,6 +375,8 @@ export async function projectOpenCodeContext(
 
   const hasAnchoredNudge =
     nudgedMsgIndex !== undefined && nudgedMessage !== undefined;
+  // What this request is rendered from: the cold-cache block it was sent despite, if any.
+  const rendered = coldCacheBlock ?? prepared;
   if (
     !activeFeatures &&
     session.state.maskBatches.length === 0 &&
@@ -368,8 +388,8 @@ export async function projectOpenCodeContext(
       prunedMessageCount: 0,
       maskedToolCount: 0,
       prefixFingerprint:
-        prepared.status === "ready"
-          ? prepared.projection.prefixFingerprint
+        rendered.status === "ready"
+          ? rendered.projection.prefixFingerprint
           : null,
       applied: false,
     };
@@ -377,7 +397,9 @@ export async function projectOpenCodeContext(
 
   const advisories: string[] = [];
   const seenAdvisoryKeys = new Set<string>();
-  for (const adv of [...prepared.advisories, ...initialAdvisories]) {
+  for (const adv of coldCacheBlock !== null
+    ? coldCacheBlock.advisories
+    : [...prepared.advisories, ...initialAdvisories]) {
     if (adv.kind === "Zone4PressureAdvisory") continue;
     const key = `${adv.kind}:${adv.message}`;
     if (seenAdvisoryKeys.has(key)) continue;
@@ -386,15 +408,15 @@ export async function projectOpenCodeContext(
   }
 
   let projection: RequestProjection | null = null;
-  if (prepared.status === "ready") {
-    projection = prepared.projection;
-  } else if (prepared.reason.kind === "ColdCacheConfirmation") {
+  if (rendered.status === "ready") {
+    projection = rendered.projection;
+  } else if (rendered.reason.kind === "ColdCacheConfirmation") {
     advisories.push(
-      `${prepared.reason.message} Run "/cairn ack" or "/cairn close <stub>" to trim context.`,
+      `${rendered.reason.message} Run "/cairn ack" or "/cairn close <stub>" to trim context.`,
     );
-  } else if (prepared.reason.kind === "BudgetConflict") {
+  } else if (rendered.reason.kind === "BudgetConflict") {
     advisories.push(
-      `${prepared.reason.message} Unpin stale pins or run "/cairn close <stub>".`,
+      `${rendered.reason.message} Unpin stale pins or run "/cairn close <stub>".`,
     );
   }
 
