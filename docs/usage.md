@@ -17,7 +17,7 @@ Normal coding sessions are append-only: every file read, verbose test log, and f
                                       restored archive spans, and masked tool outputs
 ```
 
-**Zero-harm default:** If you open an OpenCode session and never run `/cairn`, the plugin passes `system` and `messages` through untouched. You only engage it when a session spans multiple tasks, hits a dead end, or runs long.
+**Zero-harm default:** If you open an OpenCode session and never run `/cairn`, the plugin passes `system` and `messages` through untouched (and writes nothing to storage) until the conversation reaches `budget.compactionThreshold` with `autoMask` on, or, in `"reversible"` / `"autonomous"` mode, the pressure-nudge threshold. You only engage it when a session spans multiple tasks, hits a dead end, or runs long.
 
 ---
 
