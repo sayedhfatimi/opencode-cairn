@@ -21,9 +21,6 @@ export const DEFAULT_CONTEXT_WINDOW = 200_000;
 /** Provider prompt-cache TTL used unless `defaultCacheTTLMs` is set: 5 minutes. */
 export const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1_000;
 
-/** Events between cairn snapshot checkpoints (pi-cairn uses 10; kept as is, see tracker B7). */
-export const SNAPSHOT_INTERVAL_EVENTS = 25;
-
 /** Session defaults applied when the plugin options leave a mode unset. */
 export const DEFAULT_APPROVAL_MODE: ApprovalMode = "strict";
 export const DEFAULT_CONTROLLER_MODE: ControllerMode = "autonomous";
