@@ -19,7 +19,7 @@ Specs, plans, decisions, trackers and session logs live in `dev-vault` under the
 
 ## Byte-identical model-visible and persisted text
 
-- Everything this plugin sends to the model or stores is behaviour: Zone 1 tool names, descriptions and JSON schemas, Zone 2–4 text, the Zone 4 envelope and nudges, `/cairn` and inspect output, and the `cairn:stream:*` / `cairn:snapshot:*` / `cairn:cursor:*` storage records (key order and presence included).
+- Everything this plugin sends to the model or stores is behaviour: Zone 1 tool names, descriptions and JSON schemas, Zone 2–4 text, the Zone 4 envelope and nudges, `/cairn` and inspect output, and the storage records (key order and presence included): the stream head `cairn:stream:*`, its segments `cairn:stream-seg:*`, `cairn:snapshot:*` (no longer written automatically, still read) and `cairn:cursor:*`.
 - `tests/golden/` pins those bytes. A refactor must leave the golden tests and their `__fixtures__/` unchanged; a deliberate wording change is a behaviour change and needs the owner's decision and a release note.
 
 ## Paired changes with pi-cairn

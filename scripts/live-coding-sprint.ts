@@ -812,18 +812,45 @@ async function runSprintMode(
             readonly: true,
           },
         );
+        // Matches heads (`cairn:stream:<sid>`) and segments (`cairn:stream-seg:<sid>:<n>`).
         const rows = db
-          .query("SELECT value FROM kv WHERE key LIKE '%cairn:stream:%'")
+          .query("SELECT key, value FROM kv WHERE key LIKE '%cairn:stream%'")
           .all() as {
+          key: string;
           value: string;
         }[];
         db.close();
+        const values = new Map(rows.map((r) => [r.key, r.value]));
+        type StoredEvents = { seq: number; type: string }[];
         let masks = 0;
-        for (const r of rows) {
-          const parsed = JSON.parse(r.value) as { events?: { type: string }[] };
-          masks += (parsed.events ?? []).filter(
-            (e) => e.type === "ToolOutputsMasked",
-          ).length;
+        for (const [key, value] of values) {
+          const at = key.indexOf("cairn:stream:");
+          if (at === -1) {
+            continue;
+          }
+          const parsed = JSON.parse(value) as {
+            events?: StoredEvents;
+            lastSeq?: number;
+            segmentCount?: number;
+          };
+          // A v0.10 stream holds its events; a head bounds its segments by `lastSeq`.
+          let events: StoredEvents = parsed.events ?? [];
+          if (parsed.events === undefined) {
+            const segmentPrefix = `${key.slice(0, at)}cairn:stream-seg:${key.slice(at + "cairn:stream:".length)}:`;
+            events = [];
+            for (let n = 0; n < (parsed.segmentCount ?? 0); n += 1) {
+              const segment = values.get(`${segmentPrefix}${n}`);
+              const segmentEvents =
+                segment === undefined
+                  ? []
+                  : ((JSON.parse(segment) as { events?: StoredEvents })
+                      .events ?? []);
+              events.push(
+                ...segmentEvents.filter((e) => e.seq <= (parsed.lastSeq ?? 0)),
+              );
+            }
+          }
+          masks += events.filter((e) => e.type === "ToolOutputsMasked").length;
         }
         stage1MaskBatches = masks;
       } catch {
