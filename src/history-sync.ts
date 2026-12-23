@@ -3,15 +3,11 @@ import {
   type AtomicTurnGroup,
   type CanonicalSessionState,
   type ContextSession,
-  type ReconcileCandidate,
-  type ReconcileRecordedTurn,
-  type ReconcileResult,
+  canonicalStringify,
   type RequestProjection,
-  reconcileRecordedTurns,
   type TaskId,
   type TextBlock,
   type TurnId,
-  turnGroupsEquivalent,
 } from "@sayedhfatimi/cairn/core";
 import { parseCloseFinalTurnSeq, parseOpenCodeTurnId } from "./ids.js";
 import {
@@ -84,66 +80,134 @@ function joinedText(blocks: readonly TextBlock[]): TextBlock[] {
 }
 
 /**
- * `group` in the shape both of the plugin's converters agree on, for comparison only:
- * text blocks joined into one (a close-final turn and a stored transcript hold a reply's
- * text parts as one block, the hook converter one block per part) and tool uses without
- * `providerMetadata` (absent from the stored transcript).
+ * `group` as compared, without `turnId` and `timestamp`: text blocks joined into one (a
+ * close-final turn and a stored transcript hold a reply's text parts as one block, the
+ * hook converter one block per part); tool uses without `providerMetadata` (absent from
+ * the stored transcript); tool results without their content, so OpenCode clearing old
+ * tool outputs in place is drift, not a change (the tool calls and their ids still
+ * count). Otherwise core's `turnGroupsEquivalent` normalisation: `isError: false` and an
+ * empty preamble equal absent ones.
  */
-function comparisonShape(group: AtomicTurnGroup): AtomicTurnGroup {
+function comparisonShape(group: AtomicTurnGroup): unknown {
   if (group.kind !== "tool_exchange") {
-    return { ...group, content: joinedText(group.content) };
+    return { kind: group.kind, content: joinedText(group.content) };
   }
-  const { assistantPreamble, toolUses, ...rest } = group;
+  const preamble =
+    group.assistantPreamble !== undefined && group.assistantPreamble.length > 0
+      ? { assistantPreamble: joinedText(group.assistantPreamble) }
+      : {};
   return {
-    ...rest,
-    ...(assistantPreamble !== undefined
-      ? { assistantPreamble: joinedText(assistantPreamble) }
-      : {}),
-    toolUses: toolUses.map(({ providerMetadata: _meta, ...use }) => use),
+    kind: group.kind,
+    ...preamble,
+    toolUses: group.toolUses.map(({ providerMetadata: _meta, ...use }) => use),
+    toolResults: group.toolResults.map((r) => ({
+      toolCallId: r.toolCallId,
+      ...(r.isError === true ? { isError: true } : {}),
+    })),
   };
 }
 
-/** Comparison shapes of recorded turn groups (immutable), cached per object. */
-const recordedShapes = new WeakMap<AtomicTurnGroup, AtomicTurnGroup>();
+/** Comparable text of each turn group, cached per group object (recorded and candidate). */
+const comparableTexts = new WeakMap<AtomicTurnGroup, string>();
 
-function recordedShape(group: AtomicTurnGroup): AtomicTurnGroup {
-  let shape = recordedShapes.get(group);
-  if (shape === undefined) {
-    shape = comparisonShape(group);
-    recordedShapes.set(group, shape);
+function comparableText(group: AtomicTurnGroup): string {
+  let text = comparableTexts.get(group);
+  if (text === undefined) {
+    text = canonicalStringify(comparisonShape(group));
+    comparableTexts.set(group, text);
   }
-  return shape;
+  return text;
 }
 
-/** True when a recorded turn and a candidate carry the same content (comparison shapes). */
+/** True when a recorded turn and a candidate carry the same content (as compared). */
 export function sameContent(
   recorded: AtomicTurnGroup,
   candidate: AtomicTurnGroup,
 ): boolean {
-  return turnGroupsEquivalent(
-    recordedShape(recorded),
-    comparisonShape(candidate),
-  );
+  return comparableText(recorded) === comparableText(candidate);
 }
 
-/** `reconcileRecordedTurns` of `turns` against the candidates from position `from`. */
-export function reconcileFrom(
+/** How recorded turns compare with the candidates from a position (see `compareTurns`). */
+export interface TurnComparison {
+  readonly outcome: "matched" | "shorter" | "diverged";
+  /** Candidates consumed from the start position. */
+  readonly matched: number;
+  /** Offset (from the start position) of the first candidate that is not equivalent. */
+  readonly divergedAt: number | null;
+  /** Position in `turns` of the recorded turn it is paired with. */
+  readonly recordedAt: number | null;
+}
+
+/**
+ * Compares `turns` with the candidates from `from`, in order, like core's
+ * `reconcileRecordedTurns` (a turn without an index is matched opportunistically and
+ * otherwise skipped; indices are never compared), with drift folded in: a pair is
+ * equivalent when its content compares equal (tool result content aside, see
+ * `comparisonShape`) or when both are user messages whose text differs and the next pair
+ * compares equal (another plugin rewriting a prompt per request). The first pair that is
+ * not equivalent is the divergence: a revert or a new era applies there, never before.
+ * A same-length revert-and-retype changes the prompt and what follows it, and a
+ * compaction changes everything, so neither is drift. (The plugin's converter never
+ * emits an unanswered trailing tool call, so core's pending-tail rule has nothing to do
+ * here.) Comparable texts are cached per turn group, so each candidate is serialised
+ * once per hook however many comparisons run.
+ */
+export function compareTurns(
   turns: readonly EraTurn[],
   candidates: readonly OpenCodeTurnCandidate[],
   from: number,
-): ReconcileResult {
-  const recorded: ReconcileRecordedTurn[] = turns.map((turn) => ({
-    turnId: turn.turnId,
-    turnGroup: recordedShape(turn.turnGroup),
-    ...(turn.msgIndex !== undefined ? { msgIndex: turn.msgIndex } : {}),
-  }));
-  const compared: ReconcileCandidate[] = candidates
-    .slice(from)
-    .map((candidate) => ({
-      turnGroup: comparisonShape(candidate.turnGroup),
-      msgIndex: candidate.msgIndex,
-    }));
-  return reconcileRecordedTurns(recorded, compared);
+): TurnComparison {
+  let r = 0;
+  let c = from;
+  while (r < turns.length && c < candidates.length) {
+    const turn = turns[r] as EraTurn;
+    const candidate = candidates[c] as OpenCodeTurnCandidate;
+    if (
+      sameContent(turn.turnGroup, candidate.turnGroup) ||
+      isPromptDrift(turns, r, candidates, c)
+    ) {
+      r += 1;
+      c += 1;
+      continue;
+    }
+    if (turn.msgIndex === undefined) {
+      r += 1;
+      continue;
+    }
+    return {
+      outcome: "diverged",
+      matched: c - from,
+      divergedAt: c - from,
+      recordedAt: r,
+    };
+  }
+  const leftover = turns.slice(r).some((t) => t.msgIndex !== undefined);
+  return {
+    outcome: leftover ? "shorter" : "matched",
+    matched: c - from,
+    divergedAt: null,
+    recordedAt: null,
+  };
+}
+
+/** A user message rewritten in place: the next recorded turn still matches in place. */
+function isPromptDrift(
+  turns: readonly EraTurn[],
+  r: number,
+  candidates: readonly OpenCodeTurnCandidate[],
+  c: number,
+): boolean {
+  const turn = turns[r];
+  const next = turns[r + 1];
+  const nextCandidate = candidates[c + 1];
+  return (
+    turn?.msgIndex !== undefined &&
+    turn.turnGroup.kind === "user_turn" &&
+    candidates[c]?.turnGroup.kind === "user_turn" &&
+    next?.msgIndex !== undefined &&
+    nextCandidate !== undefined &&
+    sameContent(next.turnGroup, nextCandidate.turnGroup)
+  );
 }
 
 /** Position of the first candidate starting at or after message `msgIndex`. */
@@ -319,110 +383,6 @@ function closedSegments(
   return segments;
 }
 
-/** The tool exchange without its results' content (comparison only). */
-function withoutResultContent(group: AtomicTurnGroup): AtomicTurnGroup {
-  return group.kind === "tool_exchange"
-    ? {
-        ...group,
-        toolResults: group.toolResults.map((r) => ({ ...r, content: "" })),
-      }
-    : group;
-}
-
-/**
- * True when a divergence is drift, not a revert or a new era: the recorded turns and the
- * candidates from `from` still align one-to-one (same kinds, same tool calls) and differ
- * only in a user message's text that a later recorded turn still matching in place
- * follows (another plugin rewriting the latest prompt per request), or in tool result
- * content (OpenCode clearing old tool outputs). A same-length revert-and-retype changes the
- * prompt and what follows it, and a compaction changes everything: neither is drift.
- */
-function isDrift(
-  turns: readonly EraTurn[],
-  candidates: readonly OpenCodeTurnCandidate[],
-  from: number,
-): boolean {
-  const indexed = turns.filter((t) => t.msgIndex !== undefined);
-  const n = Math.min(indexed.length, candidates.length - from);
-  let differs = false;
-  for (let i = 0; i < n; i += 1) {
-    const recorded = (indexed[i] as EraTurn).turnGroup;
-    const candidate = (candidates[from + i] as OpenCodeTurnCandidate).turnGroup;
-    if (sameContent(recorded, candidate)) continue;
-    if (recorded.kind !== candidate.kind) return false;
-    if (recorded.kind === "tool_exchange") {
-      if (
-        !turnGroupsEquivalent(
-          withoutResultContent(recordedShape(recorded)),
-          withoutResultContent(comparisonShape(candidate)),
-        )
-      ) {
-        return false;
-      }
-    } else if (recorded.kind === "user_turn") {
-      let laterMatch = false;
-      for (let j = i + 1; j < n; j += 1) {
-        if (
-          sameContent(
-            (indexed[j] as EraTurn).turnGroup,
-            (candidates[from + j] as OpenCodeTurnCandidate).turnGroup,
-          )
-        ) {
-          laterMatch = true;
-          break;
-        }
-      }
-      if (!laterMatch) return false;
-    } else {
-      return false;
-    }
-    differs = true;
-  }
-  return differs;
-}
-
-/** Recorded turns with a host index (close-final turns have none). */
-function indexedCount(turns: readonly EraTurn[]): number {
-  return turns.filter((t) => t.msgIndex !== undefined).length;
-}
-
-/**
- * The newest closed task's end in the list, located by its last indexed turn's message
- * index (a hint) and checked by content: the end of that turn's span, past an unrecorded
- * reply after a close-final turn (or, with `skipReply`, after any newest closed task: a
- * lost close-cursor write leaves an empty next task whose start is not known). 0 with no
- * closed task in the era; null when the hint
- * does not hold (the list changed: the caller compares the whole era instead).
- */
-function closedEndByHint(
-  segments: readonly ClosedSegment[],
-  candidates: readonly OpenCodeTurnCandidate[],
-  skipReply: boolean,
-): number | null {
-  const newest = segments[segments.length - 1];
-  if (newest === undefined) {
-    return 0;
-  }
-  const indexed = newest.turns.filter((t) => t.msgIndex !== undefined);
-  const last = indexed[indexed.length - 1];
-  if (last === undefined) {
-    return 0;
-  }
-  const pos = candidates.findIndex((c) => c.msgIndex === last.msgIndex);
-  const candidate = pos === -1 ? undefined : candidates[pos];
-  if (
-    candidate === undefined ||
-    !sameContent(last.turnGroup, candidate.turnGroup)
-  ) {
-    return null;
-  }
-  const end =
-    newest.endsWithCloseFinal || skipReply
-      ? skipClosedReply(candidates, pos + 1)
-      : pos + 1;
-  return spanEndBefore(candidates, end);
-}
-
 export interface SyncHostHistoryParams {
   readonly session: ContextSession<RequestProjection>;
   /** OpenCode's visible (non-control) messages. */
@@ -455,19 +415,23 @@ export interface SyncHostHistoryResult {
 
 /**
  * Reconciles OpenCode's visible list with the current era's recorded turns and records
- * what is new (see the module comment). Rules:
+ * what is new (see the module comment). Turns are compared with `compareTurns` (drift is
+ * not a divergence). The active task is found in the list by its first recorded turn and
+ * compared from there; only when it is not in view are the closed tasks compared. Rules:
  * - every turn matches: record the candidates after the last matched one;
  * - the list is a prefix of the recorded turns: record nothing (a cleared revert matches
  *   again later);
  * - a divergence at d ≥ 1: a revert. The active task's turns from d are withdrawn and the
  *   list is recorded from d; a divergence before the active task's start (a revert across
  *   a close) moves its start back to d, and the closed task keeps its stub and archive;
- * - a divergence at 0, or any divergence while a compaction is pending: a new era. The
- *   turn floor is raised, indices restart and the whole list is recorded into the active
- *   task, withdrawing nothing (leading messages equal to the old era's last turns, which
- *   the pre-compaction sync recorded, are adopted instead of recorded again);
- * - a stored converter version that differs from the running one: the log is adopted as
- *   it is, and recording resumes at the cursor's count.
+ * - a divergence at 0 (other than a lone first prompt retyped in place), or any
+ *   divergence while a compaction is pending: a new era. The turn floor is raised,
+ *   indices restart and the whole list is recorded into the active task, withdrawing
+ *   nothing (leading messages equal to the old era's last turns, which the pre-compaction
+ *   sync recorded, are adopted instead of recorded again);
+ * - a stored converter version that differs from the running one: the log is adopted
+ *   behind an era cut and recording resumes at the cursor's count (with a compaction
+ *   pending: a new era).
  */
 export async function syncHostHistory(
   params: SyncHostHistoryParams,
@@ -481,11 +445,13 @@ export async function syncHostHistory(
   let nextTurnSeq = Math.max(cursor.nextTurnSeq ?? 0, state.turns.size);
   const turnSeqFloor = cursor.turnSeqFloor ?? 0;
   const fromCursor = cursorBoundary(visible, cursor, params.advanceFallback);
+  const compactionPending =
+    params.resolveCompaction && cursor.compactionPending === true;
   let recordedCount = 0;
 
-  const recordFrom = async (pos: number, end = candidates.length) => {
+  const recordFrom = async (pos: number) => {
     const { turns, nextTurnSeq: seq } = toRecordedOpenCodeTurns(
-      candidates.slice(pos, end),
+      candidates.slice(pos),
       params.nowMs,
       nextTurnSeq,
     );
@@ -509,8 +475,14 @@ export async function syncHostHistory(
   });
 
   if (cursor.converterVersion !== params.converterVersion) {
-    // Another converter recorded the log: adopt it as it is, behind an era cut (its turns
-    // are never compared with this converter's), and resume at the cursor's count.
+    if (compactionPending) {
+      // Another converter's log cannot tell whether OpenCode compacted: a new era.
+      const floor = nextTurnSeq;
+      await recordFrom(0);
+      return result(0, { eraChanged: true, turnSeqFloor: floor });
+    }
+    // Adopt the log as it is behind an era cut (its turns are never compared with this
+    // converter's) and resume at the cursor's count.
     const floor = nextTurnSeq;
     const resume = Math.max(
       Math.min(cursor.syncedMessageCount, visible.length),
@@ -526,193 +498,8 @@ export async function syncHostHistory(
     (t) => t.taskId === activeTaskId && t.msgIndex !== undefined,
   );
   const closed = closedSegments(era, activeTaskId);
-  const compactionPending =
-    params.resolveCompaction && cursor.compactionPending === true;
-  // The cursor's boundary is stale (a lost close-cursor write) only when it still points
-  // at or before the newest closed task's start. Past it, a model close (keeping its
-  // prompt for the next task) or a revert across a close set it on purpose. A pending
-  // advance (a human close keeps nothing) is never trusted past what the closed task
-  // recorded: its target is a guess where the stored transcript does not line up.
-  const newestClosedStart = closed[closed.length - 1]?.turns[0]?.msgIndex;
-  const trustCursor =
-    cursor.pendingBoundaryAdvance !== true &&
-    newestClosedStart !== undefined &&
-    fromCursor > newestClosedStart;
 
-  // A lost close-cursor write leaves the next task empty and the cursor at the closed
-  // task: an unseen reply after the closed task belongs to it.
-  const skipReplyAfterClosed = !trustCursor && active.length === 0;
-  // Where the active task's comparison starts: at its start, or at its first recorded turn
-  // when that sits further on (turns before it were adopted behind an era cut).
-  const activeComparisonStart = (start: number): number => {
-    const first = active[0];
-    if (first?.msgIndex === undefined) return start;
-    const p = candidates.findIndex((c) => c.msgIndex === first.msgIndex);
-    const candidate = candidates[p];
-    return p > start &&
-      candidate !== undefined &&
-      sameContent(first.turnGroup, candidate.turnGroup)
-      ? p
-      : start;
-  };
-  // With nothing recorded in the era (a converter adoption, a new session), the cursor's
-  // count says where recording resumes.
-  const resumeFloor =
-    active.length === 0 && closed.length === 0
-      ? positionAt(
-          candidates,
-          Math.min(cursor.syncedMessageCount, visible.length),
-        )
-      : 0;
-
-  const withdrawActiveFrom = async (local: number) => {
-    const ids = active.slice(local).map((t) => t.turnId);
-    if (ids.length > 0) {
-      await session.withdrawTurns(ids);
-    }
-  };
-  const revert = async (
-    pos: number,
-    activeLocal: number,
-    boundary: number,
-  ): Promise<SyncHostHistoryResult> => {
-    await withdrawActiveFrom(activeLocal);
-    await recordFrom(pos);
-    return result(boundary, {
-      revertedAt: candidates[pos]?.msgIndex ?? visible.length,
-    });
-  };
-
-  // Fast path: the active task first, from its start (the cursor's, or past the newest
-  // closed task when the cursor's is stale).
-  if (!compactionPending && cursor.pendingBoundaryAdvance !== true) {
-    const closedEnd = closedEndByHint(closed, candidates, skipReplyAfterClosed);
-    if (closedEnd !== null) {
-      const boundary = snapToAtomicBoundary(
-        visible,
-        trustCursor ? fromCursor : Math.max(fromCursor, closedEnd),
-      );
-      const start = activeComparisonStart(positionAt(candidates, boundary));
-      const r = reconcileFrom(active, candidates, start);
-      if (r.outcome === "matched") {
-        // A trailing tool call without its result is not recorded yet.
-        await recordFrom(
-          Math.max(start + r.matched, resumeFloor),
-          r.pendingTail ? candidates.length - 1 : candidates.length,
-        );
-        return result(boundary);
-      }
-      if (r.outcome === "shorter") {
-        return result(boundary);
-      }
-      if (isDrift(active, candidates, start)) {
-        // Rewritten in place (another plugin, cleared tool outputs): keep the turns.
-        await recordFrom(Math.min(start + active.length, candidates.length));
-        return result(boundary);
-      }
-      if ((r.divergedAt ?? 0) >= 1) {
-        const local = r.divergedAt ?? 0;
-        return revert(start + local, local, boundary);
-      }
-    }
-  }
-
-  // The whole era: closed tasks in order, then the active task.
-  let pos = 0;
-  let divergedAt: number | null = null;
-  let shorter = false;
-  // A closed task that no longer compares (a transcript archive in the stored list's
-  // shape, split differently by the hook) while the active task still matches.
-  let closedArtefact = false;
-  /**
-   * Whether a closed task's mismatch at `at` is a converter or index artefact rather than
-   * a revert across a close: the active task's recorded turns still match (or drift) at
-   * the cursor's start; with none recorded yet, the list goes on past the mismatch with
-   * more than the new prompt a revert's first hook shows. Never with a compaction pending
-   * and no active turns (a compacted list diverges everywhere).
-   */
-  const isClosedArtefact = (at: number): boolean => {
-    if (active.length > 0) {
-      const start = activeComparisonStart(positionAt(candidates, fromCursor));
-      const r = reconcileFrom(active, candidates, start);
-      return r.outcome === "matched" || isDrift(active, candidates, start);
-    }
-    return (
-      !compactionPending &&
-      candidates.slice(at).some((c) => c.turnGroup.kind !== "user_turn")
-    );
-  };
-  closed.forEach((segment, i) => {
-    if (divergedAt !== null || shorter || closedArtefact) return;
-    pos = skipToNextTask(candidates, pos, segment.turns[0]);
-    const r = reconcileFrom(segment.turns, candidates, pos);
-    if (r.outcome === "diverged") {
-      if (isDrift(segment.turns, candidates, pos)) {
-        pos = Math.min(pos + indexedCount(segment.turns), candidates.length);
-      } else if (isClosedArtefact(pos + (r.divergedAt ?? 0))) {
-        closedArtefact = true;
-        return;
-      } else {
-        divergedAt = pos + (r.divergedAt ?? 0);
-        return;
-      }
-    } else {
-      pos += r.matched;
-      if (r.outcome === "shorter") {
-        shorter = true;
-        return;
-      }
-    }
-    if (
-      segment.endsWithCloseFinal ||
-      (skipReplyAfterClosed && i === closed.length - 1)
-    ) {
-      pos = skipClosedReply(candidates, pos);
-    }
-  });
-  if (!shorter && divergedAt === null && !closedArtefact) {
-    pos = skipToNextTask(candidates, pos, active[0]);
-  }
-  const boundary =
-    trustCursor || closedArtefact
-      ? fromCursor
-      : Math.max(fromCursor, spanEndBefore(candidates, pos));
-  // With a compaction pending the active task is compared right after the closed ones
-  // (its stored start may lie past a compacted list's end).
-  const activeStart = activeComparisonStart(
-    compactionPending && !closedArtefact
-      ? pos
-      : trustCursor || closedArtefact
-        ? positionAt(candidates, boundary)
-        : Math.max(pos, positionAt(candidates, boundary)),
-  );
-  let activeLocal = 0;
-  let newFrom = candidates.length;
-  let pendingTail = false;
-  if (divergedAt === null && !shorter) {
-    const r = reconcileFrom(active, candidates, activeStart);
-    if (r.outcome === "diverged") {
-      if (isDrift(active, candidates, activeStart)) {
-        newFrom = Math.min(activeStart + active.length, candidates.length);
-      } else {
-        activeLocal = r.divergedAt ?? 0;
-        divergedAt = activeStart + activeLocal;
-      }
-    } else if (r.outcome === "shorter") {
-      shorter = true;
-    } else {
-      // Nothing before the active task's start is recorded into it.
-      newFrom = Math.max(
-        activeStart + r.matched,
-        positionAt(candidates, boundary),
-        resumeFloor,
-      );
-      pendingTail = r.pendingTail;
-    }
-  }
-
-  if (divergedAt !== null && (compactionPending || divergedAt === 0)) {
-    // A new era: OpenCode compacted (or the list diverged at its start).
+  const newEra = async (): Promise<SyncHostHistoryResult> => {
     let floor = nextTurnSeq;
     let adopted = 0;
     if (compactionPending) {
@@ -724,17 +511,156 @@ export async function syncHostHistory(
     }
     await recordFrom(adopted);
     return result(0, { eraChanged: true, turnSeqFloor: floor });
+  };
+  /** Withdraws the active task's turns from `activeLocal` and records from `pos`. */
+  const revert = async (
+    pos: number,
+    activeLocal: number,
+    boundary: number,
+  ): Promise<SyncHostHistoryResult> => {
+    const ids = active.slice(activeLocal).map((t) => t.turnId);
+    if (ids.length > 0) {
+      await session.withdrawTurns(ids);
+    }
+    await recordFrom(pos);
+    return result(boundary, {
+      revertedAt: candidates[pos]?.msgIndex ?? visible.length,
+    });
+  };
+
+  // The active task, found by its first recorded turn: at its index if a turn of the same
+  // kind is there (a prompt rewritten or retyped in place), else by content. Then closed
+  // tasks do not matter: a mismatch there is an artefact (a transcript archived in the
+  // stored list's shape) and a revert lies inside the active task.
+  const first = active[0];
+  const anchor =
+    first === undefined
+      ? -1
+      : (() => {
+          const hint = candidates.findIndex(
+            (c) => c.msgIndex === first.msgIndex,
+          );
+          const atHint = candidates[hint];
+          if (
+            atHint !== undefined &&
+            atHint.turnGroup.kind === first.turnGroup.kind
+          ) {
+            return hint;
+          }
+          return candidates.findIndex((c) =>
+            sameContent(first.turnGroup, c.turnGroup),
+          );
+        })();
+  if (anchor >= 0) {
+    // The log wins over a cursor that points past the active task's first turn.
+    const boundary = snapToAtomicBoundary(
+      visible,
+      Math.min(fromCursor, candidates[anchor]?.msgIndex ?? fromCursor),
+    );
+    const cmp = compareTurns(active, candidates, anchor);
+    if (cmp.outcome === "matched") {
+      await recordFrom(
+        Math.max(anchor + cmp.matched, positionAt(candidates, boundary)),
+      );
+      return result(boundary);
+    }
+    if (cmp.outcome === "shorter") {
+      return result(boundary);
+    }
+    if (compactionPending) {
+      return newEra();
+    }
+    const at = anchor + (cmp.divergedAt ?? 0);
+    // At the very start, only a retyped (or rewritten) single prompt is a revert.
+    const lonePrompt =
+      active.length === 1 && first?.turnGroup.kind === "user_turn";
+    if (at === 0 && !lonePrompt) {
+      return newEra();
+    }
+    return revert(at, cmp.recordedAt ?? 0, boundary);
   }
+
+  // No active turn in view: compare the closed tasks in order.
+  const newestClosedStart = closed[closed.length - 1]?.turns[0]?.msgIndex;
+  // Past the newest closed task's start, the cursor's boundary was set on purpose (a
+  // model close keeps its prompt for the next task). A human close keeps nothing, so a
+  // pending advance never moves the start before what the closed task recorded.
+  const trustCursor =
+    active.length === 0 &&
+    cursor.pendingBoundaryAdvance !== true &&
+    newestClosedStart !== undefined &&
+    fromCursor > newestClosedStart;
+  let pos = 0;
+  let divergedAt: number | null = null;
+  let shorter = false;
+  closed.forEach((segment, i) => {
+    if (divergedAt !== null || shorter) return;
+    pos = skipToNextTask(candidates, pos, segment.turns[0]);
+    const cmp = compareTurns(segment.turns, candidates, pos);
+    if (cmp.outcome === "diverged") {
+      divergedAt = pos + (cmp.divergedAt ?? 0);
+      return;
+    }
+    pos += cmp.matched;
+    if (cmp.outcome === "shorter") {
+      shorter = true;
+      return;
+    }
+    // After a close-final turn, or a lost close-cursor write (the next task is empty and
+    // the cursor still at the closed task), an unseen reply belongs to the closed task.
+    if (
+      segment.endsWithCloseFinal ||
+      (!trustCursor && active.length === 0 && i === closed.length - 1)
+    ) {
+      pos = skipClosedReply(candidates, pos);
+    }
+  });
+
+  if (active.length > 0) {
+    // The active task's start is gone from the list: a revert before it, or a new era.
+    if (shorter) {
+      return result(fromCursor);
+    }
+    const at: number = divergedAt ?? pos;
+    if (compactionPending || at === 0) {
+      return newEra();
+    }
+    return revert(at, 0, candidates[at]?.msgIndex ?? fromCursor);
+  }
+
+  // An empty active task (a new task or session).
+  // With nothing recorded in the era (a converter adoption, a new session), the cursor's
+  // count says where recording resumes.
+  const resumeFloor =
+    closed.length === 0
+      ? positionAt(
+          candidates,
+          Math.min(cursor.syncedMessageCount, visible.length),
+        )
+      : 0;
   if (divergedAt !== null) {
-    return divergedAt < activeStart
-      ? // A revert across a close: the active task restarts at the divergence.
-        revert(divergedAt, 0, candidates[divergedAt]?.msgIndex ?? boundary)
-      : revert(divergedAt, activeLocal, boundary);
+    const at: number = divergedAt;
+    if (compactionPending || at === 0) {
+      return newEra();
+    }
+    // A revert's first hook shows only the new prompt after the divergence; more than
+    // that is a closed task that no longer compares (an artefact): keep the cursor's start.
+    if (candidates.slice(at).every((c) => c.turnGroup.kind === "user_turn")) {
+      return revert(at, 0, candidates[at]?.msgIndex ?? fromCursor);
+    }
+    await recordFrom(Math.max(positionAt(candidates, fromCursor), resumeFloor));
+    return result(fromCursor);
   }
+  const boundary = trustCursor
+    ? fromCursor
+    : Math.max(fromCursor, spanEndBefore(candidates, pos));
   if (!shorter) {
     await recordFrom(
-      newFrom,
-      pendingTail ? candidates.length - 1 : candidates.length,
+      Math.max(
+        trustCursor ? 0 : pos,
+        positionAt(candidates, boundary),
+        resumeFloor,
+      ),
     );
   }
   return result(boundary);

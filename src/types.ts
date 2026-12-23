@@ -132,3 +132,15 @@ export interface InheritedParentContext {
   readonly parentSessionId: string;
   readonly snapshot: SessionInspection;
 }
+
+/**
+ * `cursor` stamped with the running converter's version: the key is set to `version`, or
+ * removed when it is `undefined` (today's converter), keeping the other keys' order.
+ */
+export function withConverterVersion(
+  cursor: OpenCodeSessionCursor,
+  version: number | undefined,
+): OpenCodeSessionCursor {
+  const { converterVersion: _stored, ...rest } = cursor;
+  return version !== undefined ? { ...rest, converterVersion: version } : rest;
+}
