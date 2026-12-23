@@ -316,36 +316,47 @@ function buildToolExchangeBlocks(
 }
 
 /**
- * Converts a slice of OpenCode messages into cairn AtomicTurnGroups, pairing assistant
- * tool-call messages with their immediately following tool-result messages 1-to-1.
+ * A turn converted from OpenCode's message list, before it is recorded: `msgIndex` is
+ * the index of the message it starts at, `spanEnd` the index of the first message after
+ * its span (the assistant message plus its tool results, or the one message). Its
+ * `turnId` and `timestamp` are placeholders until `recordOpenCodeCandidates` assigns them.
  */
-export function convertOpenCodeMessagesToTurns(
+export interface OpenCodeTurnCandidate {
+  readonly turnGroup: AtomicTurnGroup;
+  readonly msgIndex: number;
+  readonly spanEnd: number;
+}
+
+/** Placeholder id of a candidate turn (replaced when the turn is recorded). */
+const CANDIDATE_TURN_ID = "oc-candidate" as TurnId;
+
+/**
+ * Converts OpenCode messages from `startOffset` into candidate turns, pairing assistant
+ * tool-call messages with their immediately following tool-result messages 1-to-1.
+ * `stopIndex` is where conversion stopped: the end of the list, or the index of a
+ * trailing assistant message whose tool calls have no results yet (still in flight).
+ */
+export function convertOpenCodeMessagesToCandidates(
   messages: readonly SessionRequestMessage[],
   startOffset: number,
-  nowMs: number,
-  initialTurnSeq = 0,
 ): {
-  readonly turns: readonly AtomicTurnGroup[];
-  readonly nextSyncedCount: number;
-  readonly nextTurnSeq: number;
+  readonly candidates: readonly OpenCodeTurnCandidate[];
+  readonly stopIndex: number;
 } {
-  const turns: AtomicTurnGroup[] = [];
+  const candidates: OpenCodeTurnCandidate[] = [];
   let i = startOffset;
-  let ts = nowMs;
-  let turnSeq = initialTurnSeq;
-
-  const allocTurnId = (msgIndex: number): TurnId => {
-    turnSeq += 1;
-    return formatOpenCodeTurnId(turnSeq, msgIndex);
-  };
   const pushTextTurn = (
     kind: "user_turn" | "assistant_turn",
     msgIndex: number,
+    spanEnd: number,
     content: TextBlock[],
   ): void => {
     if (content.length === 0) return;
-    turns.push({ kind, turnId: allocTurnId(msgIndex), content, timestamp: ts });
-    ts += 1;
+    candidates.push({
+      turnGroup: { kind, turnId: CANDIDATE_TURN_ID, content, timestamp: 0 },
+      msgIndex,
+      spanEnd,
+    });
   };
 
   while (i < messages.length) {
@@ -358,7 +369,7 @@ export function convertOpenCodeMessagesToTurns(
     }
 
     if (msg.role === "user") {
-      pushTextTurn("user_turn", i, extractTextBlocks(msg));
+      pushTextTurn("user_turn", i, i + 1, extractTextBlocks(msg));
       i += 1;
       continue;
     }
@@ -369,7 +380,7 @@ export function convertOpenCodeMessagesToTurns(
           part.type === "tool-call" && !isProviderExecutedCall(part),
       );
       if (toolCalls.length === 0) {
-        pushTextTurn("assistant_turn", i, extractTextBlocks(msg));
+        pushTextTurn("assistant_turn", i, i + 1, extractTextBlocks(msg));
         i += 1;
         continue;
       }
@@ -386,7 +397,7 @@ export function convertOpenCodeMessagesToTurns(
         if (endIndex >= messages.length) {
           break;
         }
-        pushTextTurn("assistant_turn", i, extractTextBlocks(msg));
+        pushTextTurn("assistant_turn", i, endIndex, extractTextBlocks(msg));
         i = endIndex;
         continue;
       }
@@ -397,15 +408,18 @@ export function convertOpenCodeMessagesToTurns(
         resultsById,
       );
       if (toolUses.length > 0) {
-        turns.push({
-          kind: "tool_exchange",
-          turnId: allocTurnId(i),
-          ...(preamble.length > 0 ? { assistantPreamble: preamble } : {}),
-          toolUses,
-          toolResults,
-          timestamp: ts,
+        candidates.push({
+          turnGroup: {
+            kind: "tool_exchange",
+            turnId: CANDIDATE_TURN_ID,
+            ...(preamble.length > 0 ? { assistantPreamble: preamble } : {}),
+            toolUses,
+            toolResults,
+            timestamp: 0,
+          },
+          msgIndex: i,
+          spanEnd: endIndex,
         });
-        ts += 1;
       }
       i = endIndex;
       continue;
@@ -414,7 +428,57 @@ export function convertOpenCodeMessagesToTurns(
     i += 1;
   }
 
-  return { turns, nextSyncedCount: i, nextTurnSeq: turnSeq };
+  return { candidates, stopIndex: i };
+}
+
+/**
+ * The candidates as recorded turns: ids `oc-t<seq>-m<msgIndex>` with sequence numbers
+ * from `initialTurnSeq + 1`, timestamps from `nowMs` (one apart).
+ */
+export function toRecordedOpenCodeTurns(
+  candidates: readonly OpenCodeTurnCandidate[],
+  nowMs: number,
+  initialTurnSeq: number,
+): { readonly turns: AtomicTurnGroup[]; readonly nextTurnSeq: number } {
+  let turnSeq = initialTurnSeq;
+  let ts = nowMs;
+  const turns = candidates.map((candidate): AtomicTurnGroup => {
+    turnSeq += 1;
+    const turn = {
+      ...candidate.turnGroup,
+      turnId: formatOpenCodeTurnId(turnSeq, candidate.msgIndex),
+      timestamp: ts,
+    };
+    ts += 1;
+    return turn;
+  });
+  return { turns, nextTurnSeq: turnSeq };
+}
+
+/**
+ * Converts a slice of OpenCode messages into cairn AtomicTurnGroups, pairing assistant
+ * tool-call messages with their immediately following tool-result messages 1-to-1.
+ */
+export function convertOpenCodeMessagesToTurns(
+  messages: readonly SessionRequestMessage[],
+  startOffset: number,
+  nowMs: number,
+  initialTurnSeq = 0,
+): {
+  readonly turns: readonly AtomicTurnGroup[];
+  readonly nextSyncedCount: number;
+  readonly nextTurnSeq: number;
+} {
+  const { candidates, stopIndex } = convertOpenCodeMessagesToCandidates(
+    messages,
+    startOffset,
+  );
+  const { turns, nextTurnSeq } = toRecordedOpenCodeTurns(
+    candidates,
+    nowMs,
+    initialTurnSeq,
+  );
+  return { turns, nextSyncedCount: stopIndex, nextTurnSeq };
 }
 
 /** Records converted turns in order: assistant turns as responses, the rest as turns. */
