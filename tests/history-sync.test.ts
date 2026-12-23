@@ -1734,3 +1734,106 @@ describe("history sync final round", () => {
     expect(sync.recordedCount).toBe(1);
   });
 });
+
+describe("history sync: reverts after an adoption, closed survivors", () => {
+  test("C1: after a hook adopted another converter's log, retyping the active task's first prompt is a revert", async () => {
+    const { storage } = createMemoryStorage();
+    const manager = new CairnSessionManager({
+      store: new OpenCodeStorageSessionStore(storage),
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+    });
+    const sid = "c1-adoption-revert";
+    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-5-5");
+    await session.updatePlan("Adopt old logs.", "Plan");
+    const project = async (
+      messages: SessionRequestMessage[],
+      cursor: OpenCodeSessionCursor,
+      nowMs: number,
+    ) =>
+      (
+        await projectOpenCodeContext({
+          session,
+          event: makeEvent(sid, messages),
+          cursor,
+          options: {},
+          nowMs,
+        })
+      ).cursor;
+    const c1 = await project(
+      [userMsg("Q1"), assistantMsg("A1")],
+      await manager.loadCursor(sid),
+      1_000,
+    );
+    // The next hook adopts a log written by converter version 2.
+    const c2 = await project(
+      [
+        userMsg("Q1"),
+        assistantMsg("A1"),
+        userMsg("Q2"),
+        assistantMsg("A2"),
+        userMsg("Q3"),
+      ],
+      { ...c1, converterVersion: 2 },
+      2_000,
+    );
+    expect(c2.turnSeqFloor).toBe(2);
+    const c3 = await project(
+      [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2X")],
+      c2,
+      3_000,
+    );
+    expect(c3.turnSeqFloor).toBe(2);
+    const withdrawn = [...session.state.turns.values()].filter(
+      (t) => t.withdrawn === true,
+    );
+    expect(withdrawn).toHaveLength(3);
+  });
+
+  test("C2: after a close adopted another converter's log, a revert of the next task's first prompt keeps the closed task pruned", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "c2-close-adoption-revert";
+    await host.runCommand(sid, "plan Adopt old logs.");
+    await context(sid, [userMsg("Q1"), assistantMsg("A1")]);
+    host.storage.set(`cairn:cursor:${sid}`, {
+      ...cursorOf(host, sid),
+      converterVersion: 7,
+    });
+    await close(sid, "task 1 done");
+    const base = [userMsg("Q1"), assistantMsg("A1")];
+    await context(sid, [...base, userMsg("Q2")]);
+    await context(sid, [
+      ...base,
+      userMsg("Q2"),
+      assistantMsg("A2"),
+      userMsg("Q3"),
+    ]);
+    const sent = await context(sid, [...base, userMsg("Q2X")]);
+    expect(sent).not.toContain('"A1"');
+    expect(sent).toContain("Q2X");
+    expect(withdrawnIds(host, sid)).toHaveLength(3);
+    const archive2 = await restore(sid, await close(sid, "task 2 done"));
+    expect(archive2).toContain("Q2X");
+    for (const gone of ["Q3", "A2", "A1"]) {
+      expect(archive2).not.toContain(gone);
+    }
+  });
+
+  test("S1: a survivor whose old copy is in a closed task is archived once", async () => {
+    const { host, context, close, compact } = await setup();
+    const sid = "s1-closed-survivor";
+    await host.runCommand(sid, "plan Survive compaction.");
+    await context(sid, [userMsg("Q1"), assistantMsg("A1")]);
+    // The pre-compaction sync records Q2; a human close follows before any hook.
+    await compact(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")]);
+    await close(sid, "task 1 done");
+    const compacted = [userMsg("Q2"), userMsg("<conversation-checkpoint>S")];
+    await context(sid, compacted);
+    await context(sid, [...compacted, assistantMsg("A2")]);
+    const texts = recordedTexts(host, sid);
+    expect(countOf(texts, "Q2")).toBe(1);
+    expect(countOf(texts, "<conversation-checkpoint>S")).toBe(1);
+    expect(countOf(texts, "A2")).toBe(1);
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+  });
+});
