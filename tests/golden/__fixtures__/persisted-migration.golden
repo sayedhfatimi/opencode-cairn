@@ -1,0 +1,20 @@
+{
+  "keys before": [
+    "cairn:cursor:oc-gold-store",
+    "cairn:snapshot:oc-gold-store",
+    "cairn:stream:oc-gold-store"
+  ],
+  "keys after": [
+    "cairn:cursor:oc-gold-store",
+    "cairn:snapshot:oc-gold-store",
+    "cairn:stream-seg:oc-gold-store:0",
+    "cairn:stream:oc-gold-store"
+  ],
+  "head": {
+    "schemaVersion": 1,
+    "sessionId": "oc-gold-store",
+    "streamLayout": 2,
+    "lastSeq": 28,
+    "segmentCount": 1
+  }
+}

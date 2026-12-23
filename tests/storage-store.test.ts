@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   asEventId,
   asSessionId,
@@ -7,6 +9,8 @@ import {
   ConcurrencyConflictError,
   DEFAULT_BUDGET_CONFIG,
 } from "@sayedhfatimi/cairn/core";
+import { OpenCodeSummarizer } from "../src/provider-bridge.js";
+import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
 import type { StorageLike } from "../src/types.js";
 import { createMemoryStorage } from "./helpers.js";
@@ -426,3 +430,155 @@ interface HeadValue {
   readonly lastSeq: number;
   readonly segmentCount: number;
 }
+
+/** The v0.10.0 storage fixture (frozen): one `events` array per stream, plus a snapshot. */
+function legacyFixture(): Record<string, unknown> {
+  return JSON.parse(
+    readFileSync(
+      join(
+        import.meta.dir,
+        "golden",
+        "__fixtures__",
+        "persisted-storage-v0.10.golden",
+      ),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+}
+
+/** A v0.10-style stream value holding events `1..n`. */
+function legacyValue(n: number) {
+  return {
+    schemaVersion: CAIRN_SCHEMA_VERSION,
+    sessionId: "seg-sess",
+    events: range(1, n).map((s) => makeEvent(s)),
+  };
+}
+
+describe("legacy v0.10 stream migration (R4-07)", () => {
+  test("a legacy value is migrated on loadEvents", async () => {
+    const { storage, map } = createRecordingStorage();
+    map.set(HEAD_KEY, legacyValue(70));
+    const store = new OpenCodeStorageSessionStore(storage);
+    expect(seqsOf(await store.loadEvents(SEG_SID))).toEqual(range(1, 70));
+    expect(map.get(HEAD_KEY)).toEqual({
+      schemaVersion: CAIRN_SCHEMA_VERSION,
+      sessionId: "seg-sess",
+      streamLayout: 2,
+      lastSeq: 70,
+      segmentCount: 2,
+    });
+    expect(seqsOf((map.get(seg(0)) as SegmentValue).events)).toEqual(
+      range(1, 64),
+    );
+    expect(seqsOf((map.get(seg(1)) as SegmentValue).events)).toEqual(
+      range(65, 70),
+    );
+  });
+
+  test("a legacy value is migrated on appendEvents, then appended to", async () => {
+    const { storage, map } = createRecordingStorage();
+    map.set(HEAD_KEY, legacyValue(3));
+    const store = new OpenCodeStorageSessionStore(storage);
+    await store.appendEvents(SEG_SID, 3, [makeEvent(4)]);
+    expect((map.get(HEAD_KEY) as HeadValue).lastSeq).toBe(4);
+    expect("events" in (map.get(HEAD_KEY) as object)).toBe(false);
+    expect(seqsOf(await store.loadEvents(SEG_SID))).toEqual(range(1, 4));
+  });
+
+  test("exists reports a legacy value without migrating it", async () => {
+    const { ops, storage, map } = createRecordingStorage();
+    map.set(HEAD_KEY, legacyValue(3));
+    const store = new OpenCodeStorageSessionStore(storage);
+    expect(await store.exists(SEG_SID)).toBe(true);
+    expect(setsOf(ops)).toEqual([]);
+    expect(map.get(HEAD_KEY)).toEqual(legacyValue(3));
+  });
+
+  test("a crash before the head write keeps the legacy value, and the migration is redone", async () => {
+    const { storage, map } = createRecordingStorage();
+    map.set(HEAD_KEY, legacyValue(70));
+    let failHeadWrite = true;
+    const crashing: StorageLike = {
+      ...storage,
+      set: async (key, value) => {
+        if (key === HEAD_KEY && failHeadWrite) {
+          failHeadWrite = false;
+          throw new Error("simulated crash");
+        }
+        await storage.set(key, value);
+      },
+    };
+    await expect(
+      new OpenCodeStorageSessionStore(crashing).loadEvents(SEG_SID),
+    ).rejects.toThrow("simulated crash");
+    expect(map.get(HEAD_KEY)).toEqual(legacyValue(70));
+    const store = new OpenCodeStorageSessionStore(crashing);
+    expect(seqsOf(await store.loadEvents(SEG_SID))).toEqual(range(1, 70));
+    expect((map.get(HEAD_KEY) as HeadValue).segmentCount).toBe(2);
+  });
+
+  test("two concurrent first touches migrate once", async () => {
+    const { ops, storage, map } = createRecordingStorage({
+      yieldEachCall: true,
+    });
+    map.set(HEAD_KEY, legacyValue(10));
+    const store = new OpenCodeStorageSessionStore(storage);
+    const [a, b] = await Promise.all([
+      store.loadEvents(SEG_SID),
+      store
+        .appendEvents(SEG_SID, 10, [makeEvent(11)])
+        .then(() => store.loadEvents(SEG_SID)),
+    ]);
+    expect(seqsOf(a)).toEqual(range(1, 10));
+    expect(seqsOf(b)).toEqual(range(1, 11));
+    // One migration (segment 0, head), then one append (segment 0, head).
+    expect(setsOf(ops)).toEqual([seg(0), HEAD_KEY, seg(0), HEAD_KEY]);
+  });
+
+  test("a migrated session resumes to the same state (snapshot plus tail, and full replay)", async () => {
+    const sid = "oc-gold-store";
+    const stateOf = async (entries: Record<string, unknown>) => {
+      const { storage, map } = createMemoryStorage();
+      for (const [key, value] of Object.entries(entries)) {
+        map.set(key, structuredClone(value));
+      }
+      const manager = new CairnSessionManager({
+        store: new OpenCodeStorageSessionStore(storage),
+        summarizer: new OpenCodeSummarizer(),
+        pluginOptions: {},
+      });
+      const session = await manager.getOrOpen(sid);
+      const state = session.state;
+      manager.dispose();
+      return { state, map };
+    };
+    const legacy = legacyFixture();
+    expect(
+      Array.isArray((legacy[`cairn:stream:${sid}`] as SegmentValue).events),
+    ).toBe(true);
+    expect(legacy[`cairn:snapshot:${sid}`]).toBeDefined();
+    const fromLegacy = await stateOf(legacy);
+    const migrated = Object.fromEntries(fromLegacy.map);
+    expect("events" in (migrated[`cairn:stream:${sid}`] as object)).toBe(false);
+    const withSnapshot = await stateOf(migrated);
+    const { [`cairn:snapshot:${sid}`]: _snapshot, ...noSnapshot } = migrated;
+    const fullReplay = await stateOf(noSnapshot);
+    expect(withSnapshot.state).toEqual(fromLegacy.state);
+    expect(fullReplay.state).toEqual(fromLegacy.state);
+  });
+
+  test("the head has no events array, so a v0.10-style reader rejects it (downgrade fails open)", async () => {
+    const { storage, map } = createRecordingStorage();
+    map.set(HEAD_KEY, legacyValue(3));
+    await new OpenCodeStorageSessionStore(storage).loadEvents(SEG_SID);
+    const head = map.get(HEAD_KEY) as {
+      schemaVersion?: unknown;
+      events?: unknown;
+    };
+    // opencode-cairn 0.3.0–0.10.0 `loadEvents` accepts a value only when this holds.
+    const v010Accepts =
+      head.schemaVersion === CAIRN_SCHEMA_VERSION && Array.isArray(head.events);
+    expect(v010Accepts).toBe(false);
+  });
+});
