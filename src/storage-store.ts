@@ -70,6 +70,54 @@ function isLegacyEventStream(value: unknown): value is LegacyEventStream {
   );
 }
 
+/** A layout-2 head whose counters are usable (schema checked separately). */
+function isStreamHead(value: unknown): value is StoredStreamHead {
+  if (typeof value !== "object" || value === null || "events" in value) {
+    return false;
+  }
+  const head = value as Partial<StoredStreamHead>;
+  return (
+    head.streamLayout === STREAM_LAYOUT &&
+    isNonNegativeInt(head.lastSeq) &&
+    isNonNegativeInt(head.segmentCount)
+  );
+}
+
+/** UTF-8 byte length of a value's JSON text (OpenCode stores values as JSON text). */
+function jsonByteLength(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+/**
+ * `events` packed into segments in order: a segment is closed once it holds
+ * `SEGMENT_MAX_EVENTS` events or `SEGMENT_MAX_BYTES` bytes, and an event that would take
+ * a non-empty segment past the byte cap starts the next one.
+ */
+function packSegments(events: readonly CanonicalEvent[]): CanonicalEvent[][] {
+  const segments: CanonicalEvent[][] = [];
+  let current: CanonicalEvent[] = [];
+  let bytes = 0;
+  for (const event of events) {
+    const size = jsonByteLength(event);
+    if (
+      current.length > 0 &&
+      (current.length >= SEGMENT_MAX_EVENTS ||
+        bytes >= SEGMENT_MAX_BYTES ||
+        bytes + size > SEGMENT_MAX_BYTES)
+    ) {
+      segments.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(event);
+    bytes += size;
+  }
+  if (current.length > 0) {
+    segments.push(current);
+  }
+  return segments;
+}
+
 export class OpenCodeStorageSessionStore implements SessionStore {
   private readonly storage: StorageLike;
   private readonly writeLocks = new KeyedMutex();
@@ -82,6 +130,10 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     return `${STREAM_KEY_PREFIX}${sessionId}`;
   }
 
+  private segmentKey(sessionId: SessionId, index: number): string {
+    return `${SEGMENT_KEY_PREFIX}${sessionId}:${index}`;
+  }
+
   private snapshotKey(sessionId: SessionId): string {
     return `${SNAPSHOT_KEY_PREFIX}${sessionId}`;
   }
@@ -91,6 +143,13 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     return `${CURSOR_KEY_PREFIX}${sessionID}`;
   }
 
+  private corrupt(sessionId: SessionId, detail: string): Error {
+    return new Error(
+      `Corrupt cairn event stream in OpenCode storage for session "${sessionId}" (${detail}).`,
+    );
+  }
+
+  /** One `get`, never a write: any stored head or legacy stream counts. */
   async exists(sessionId: SessionId): Promise<boolean> {
     const raw = await this.storage.get(this.streamKey(sessionId));
     return raw !== undefined && raw !== null;
@@ -100,24 +159,17 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     sessionId: SessionId,
     options?: LoadEventsOptions,
   ): Promise<readonly CanonicalEvent[]> {
-    const raw = await this.storage.get(this.streamKey(sessionId));
-    if (raw === undefined || raw === null) {
-      return [];
-    }
-    const stream = raw as Partial<LegacyEventStream>;
-    if (
-      stream.schemaVersion !== CAIRN_SCHEMA_VERSION ||
-      !Array.isArray(stream.events)
-    ) {
-      throw new Error(
-        `Corrupt cairn event stream in OpenCode storage for session "${sessionId}" (schemaVersion=${String(stream.schemaVersion)}).`,
-      );
-    }
-    const afterSeq = options?.afterSeq;
-    if (afterSeq !== undefined) {
-      return stream.events.filter((e) => e.seq > afterSeq);
-    }
-    return stream.events.slice();
+    return this.writeLocks.run(this.streamKey(sessionId), async () => {
+      const head = await this.readHeadUnlocked(sessionId);
+      if (head === null) {
+        return [];
+      }
+      const events = await this.readEventsUnlocked(sessionId, head);
+      const afterSeq = options?.afterSeq;
+      return afterSeq !== undefined
+        ? events.filter((e) => e.seq > afterSeq)
+        : events;
+    });
   }
 
   async loadSnapshot(
@@ -141,29 +193,199 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     });
   }
 
+  /**
+   * Writes the batch to the tail segment (or a new one when the tail is full), then the
+   * head. Reads only the head and the tail, so each append writes a bounded amount.
+   */
   async appendEvents(
     sessionId: SessionId,
     expectedSeq: number,
     events: readonly CanonicalEvent[],
   ): Promise<void> {
-    const key = this.streamKey(sessionId);
-    await this.writeLocks.run(key, async () => {
-      const existing = await this.loadEvents(sessionId);
-      const actualSeq =
-        existing.length === 0 ? 0 : (existing[existing.length - 1]?.seq ?? 0);
-      if (actualSeq !== expectedSeq) {
-        throw new ConcurrencyConflictError(sessionId, expectedSeq, actualSeq);
+    await this.writeLocks.run(this.streamKey(sessionId), async () => {
+      const head = await this.readHeadUnlocked(sessionId);
+      const lastSeq = head?.lastSeq ?? 0;
+      const segmentCount = head?.segmentCount ?? 0;
+      let tail: CanonicalEvent[] = [];
+      let tailHadOrphans = false;
+      if (segmentCount > 0) {
+        const stored = await this.readSegmentUnlocked(
+          sessionId,
+          segmentCount - 1,
+        );
+        // Events past `lastSeq` were written by an append that crashed before its head.
+        tail = stored.filter((e) => e.seq <= lastSeq);
+        tailHadOrphans = tail.length !== stored.length;
+        if (tail[tail.length - 1]?.seq !== lastSeq) {
+          throw this.corrupt(
+            sessionId,
+            `head lastSeq=${lastSeq} is not the tail segment's last event`,
+          );
+        }
+      }
+      if (lastSeq !== expectedSeq) {
+        throw new ConcurrencyConflictError(sessionId, expectedSeq, lastSeq);
       }
       if (events.length === 0) {
         return;
       }
-      const next: LegacyEventStream = {
-        schemaVersion: CAIRN_SCHEMA_VERSION,
+      const startsNewSegment =
+        segmentCount === 0 ||
+        tail.length >= SEGMENT_MAX_EVENTS ||
+        jsonByteLength(this.segmentValue(sessionId, [...tail, ...events])) >
+          SEGMENT_MAX_BYTES;
+      let nextCount = segmentCount;
+      if (startsNewSegment) {
+        if (tailHadOrphans) {
+          await this.writeSegmentUnlocked(sessionId, segmentCount - 1, tail);
+        }
+        await this.writeSegmentUnlocked(sessionId, segmentCount, [...events]);
+        nextCount = segmentCount + 1;
+      } else {
+        await this.writeSegmentUnlocked(sessionId, segmentCount - 1, [
+          ...tail,
+          ...events,
+        ]);
+      }
+      await this.writeHeadUnlocked(
         sessionId,
-        events: [...existing, ...events],
-      };
-      await this.storage.set(key, next);
+        events[events.length - 1]?.seq ?? lastSeq,
+        nextCount,
+      );
     });
+  }
+
+  /**
+   * The session's head, migrating a legacy single-value stream first; `null` when the
+   * session has no stream. Caller holds the stream lock.
+   */
+  private async readHeadUnlocked(
+    sessionId: SessionId,
+  ): Promise<StoredStreamHead | null> {
+    const raw = await this.storage.get(this.streamKey(sessionId));
+    if (raw === undefined || raw === null) {
+      return null;
+    }
+    if (isLegacyEventStream(raw)) {
+      return this.migrateUnlocked(sessionId, raw);
+    }
+    const schemaVersion = (raw as { readonly schemaVersion?: unknown })
+      .schemaVersion;
+    if (schemaVersion !== CAIRN_SCHEMA_VERSION || !isStreamHead(raw)) {
+      throw this.corrupt(sessionId, `schemaVersion=${String(schemaVersion)}`);
+    }
+    return raw;
+  }
+
+  /**
+   * Splits a legacy stream into segments, then overwrites the stream key with the head.
+   * That one `set` is the commit: a crash before it leaves the legacy value in charge, and
+   * the orphan segments are overwritten when the migration is redone.
+   */
+  private async migrateUnlocked(
+    sessionId: SessionId,
+    legacy: LegacyEventStream,
+  ): Promise<StoredStreamHead> {
+    if (legacy.schemaVersion !== CAIRN_SCHEMA_VERSION) {
+      throw this.corrupt(
+        sessionId,
+        `schemaVersion=${String(legacy.schemaVersion)}`,
+      );
+    }
+    const segments = packSegments(legacy.events);
+    for (const [index, events] of segments.entries()) {
+      await this.writeSegmentUnlocked(sessionId, index, events);
+    }
+    return this.writeHeadUnlocked(
+      sessionId,
+      legacy.events[legacy.events.length - 1]?.seq ?? 0,
+      segments.length,
+    );
+  }
+
+  /** Every committed event (seq at most `head.lastSeq`), checked contiguous from 1. */
+  private async readEventsUnlocked(
+    sessionId: SessionId,
+    head: StoredStreamHead,
+  ): Promise<CanonicalEvent[]> {
+    const events: CanonicalEvent[] = [];
+    for (let index = 0; index < head.segmentCount; index += 1) {
+      for (const event of await this.readSegmentUnlocked(sessionId, index)) {
+        if (event.seq <= head.lastSeq) {
+          events.push(event);
+        }
+      }
+    }
+    for (const [index, event] of events.entries()) {
+      if (event.seq !== index + 1) {
+        throw this.corrupt(
+          sessionId,
+          `seq ${String(event.seq)} where ${index + 1} was expected`,
+        );
+      }
+    }
+    if (events.length !== head.lastSeq) {
+      throw this.corrupt(
+        sessionId,
+        `head lastSeq=${head.lastSeq} but the segments end at seq ${events.length}`,
+      );
+    }
+    return events;
+  }
+
+  private async readSegmentUnlocked(
+    sessionId: SessionId,
+    index: number,
+  ): Promise<CanonicalEvent[]> {
+    const raw = await this.storage.get(this.segmentKey(sessionId, index));
+    if (raw === undefined || raw === null) {
+      throw this.corrupt(sessionId, `segment ${index} is missing`);
+    }
+    const segment = raw as Partial<StoredStreamSegment>;
+    if (
+      segment.schemaVersion !== CAIRN_SCHEMA_VERSION ||
+      !Array.isArray(segment.events)
+    ) {
+      throw this.corrupt(
+        sessionId,
+        `segment ${index} schemaVersion=${String(segment.schemaVersion)}`,
+      );
+    }
+    return segment.events;
+  }
+
+  private segmentValue(
+    sessionId: SessionId,
+    events: CanonicalEvent[],
+  ): StoredStreamSegment {
+    return { schemaVersion: CAIRN_SCHEMA_VERSION, sessionId, events };
+  }
+
+  private async writeSegmentUnlocked(
+    sessionId: SessionId,
+    index: number,
+    events: CanonicalEvent[],
+  ): Promise<void> {
+    await this.storage.set(
+      this.segmentKey(sessionId, index),
+      this.segmentValue(sessionId, events),
+    );
+  }
+
+  private async writeHeadUnlocked(
+    sessionId: SessionId,
+    lastSeq: number,
+    segmentCount: number,
+  ): Promise<StoredStreamHead> {
+    const head: StoredStreamHead = {
+      schemaVersion: CAIRN_SCHEMA_VERSION,
+      sessionId,
+      streamLayout: STREAM_LAYOUT,
+      lastSeq,
+      segmentCount,
+    };
+    await this.storage.set(this.streamKey(sessionId), head);
+    return head;
   }
 
   async loadCursor(sessionID: string): Promise<OpenCodeSessionCursor> {
@@ -222,6 +444,13 @@ export class OpenCodeStorageSessionStore implements SessionStore {
   ): Promise<void> {
     const cursorSessionID = rawSessionID ?? String(sessionId);
     await this.writeLocks.run(this.streamKey(sessionId), async () => {
+      const raw = await this.storage.get(this.streamKey(sessionId));
+      if (isStreamHead(raw)) {
+        // One past the end too: a crashed append can leave a segment there.
+        for (let index = 0; index <= raw.segmentCount; index += 1) {
+          await this.storage.remove(this.segmentKey(sessionId, index));
+        }
+      }
       await this.storage.remove(this.streamKey(sessionId));
     });
     await this.writeLocks.run(this.snapshotKey(sessionId), async () => {

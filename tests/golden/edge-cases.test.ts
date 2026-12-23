@@ -6,6 +6,7 @@ import {
   assistantToolCallMsg,
   dump,
   expectGolden,
+  storedEvents as storedStreamEvents,
   toolResultMsg,
   userMsg,
 } from "../helpers.js";
@@ -23,10 +24,7 @@ useDeterministicRuntime();
 const msg = (value: unknown) => value as SessionRequestMessage;
 
 function storedEvents(harness: GoldenHarness, cairnSessionId: string) {
-  const stream = harness.host.storage.get(`cairn:stream:${cairnSessionId}`) as
-    | { readonly events?: readonly unknown[] }
-    | undefined;
-  return stream?.events ?? null;
+  return storedStreamEvents<unknown>(harness.host.storage, cairnSessionId);
 }
 
 describe("golden: edge cases of conversion, ids, nudges, restores and options", () => {
