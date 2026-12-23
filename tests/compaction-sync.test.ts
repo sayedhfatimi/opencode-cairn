@@ -51,4 +51,63 @@ describe("compaction hook syncs the transcript first (R5-02 twin)", () => {
       await dispose?.();
     }
   });
+
+  test("a compaction right after a human close keeps the closed task's reply out of the new task", async () => {
+    // OpenCode's stored transcript: the final reply arrived after the last hook.
+    let stored: unknown[] = [
+      { type: "user", text: "Question 1" },
+      {
+        type: "assistant",
+        content: [{ type: "text", text: "FINAL_ANSWER_MARKER" }],
+      },
+    ];
+    const host = createFakeHost({ sessionContext: async () => stored });
+    const plugin = createCairnPlugin({ clock: new ManualClock(1_000) });
+    const dispose = await plugin.setup(host.ctx);
+    try {
+      const sid = "compact-after-close";
+      await host.runCommand(sid, "plan Keep the archive lossless.");
+      const before = [
+        userMsg("Question 1"),
+        assistantToolCallMsg("c1", "read", { path: "a.ts" }),
+        toolResultMsg("c1", "read", "contents of a.ts"),
+      ];
+      await host.runContext(host.makeContextEvent(sid, before.slice()));
+      const close1 = await host.runCommand(sid, "close Question 1 answered");
+      const ref1 = close1.match(/ref: (cairn:\/\/[^,)\s]+)/)?.[1] ?? "";
+
+      // OpenCode compacts before any hook sees the next prompt.
+      const compaction = host.makeContextEvent(sid, [
+        ...before,
+        assistantMsg("FINAL_ANSWER_MARKER"),
+        userMsg("Question 2"),
+      ]) as unknown as SessionCompaction;
+      await host.runCompaction(compaction);
+      await host.runContext(
+        host.makeContextEvent(sid, [
+          userMsg("[compacted summary]"),
+          userMsg("Question 2"),
+        ]),
+      );
+      stored = [
+        { type: "user", text: "Question 2" },
+        { type: "assistant", content: [{ type: "text", text: "ANSWER_2" }] },
+      ];
+      const close2 = await host.runCommand(sid, "close Question 2 answered");
+      const ref2 = close2.match(/ref: (cairn:\/\/[^,)\s]+)/)?.[1] ?? "";
+
+      const task1 = await host.runTool(sid, "cairn_restore", {
+        archiveRef: ref1,
+      });
+      const task2 = await host.runTool(sid, "cairn_restore", {
+        archiveRef: ref2,
+      });
+      expect(task1.split("FINAL_ANSWER_MARKER").length - 1).toBe(1);
+      expect(task2.includes("FINAL_ANSWER_MARKER")).toBe(false);
+      expect(task2.includes("Question 2")).toBe(true);
+      expect(task2.includes("ANSWER_2")).toBe(true);
+    } finally {
+      await dispose?.();
+    }
+  });
 });
