@@ -34,12 +34,20 @@ import {
   resolveDefaultContextWindow,
   SNAPSHOT_INTERVAL_EVENTS,
 } from "./config.js";
+import {
+  collectEraTurns,
+  reconcileFrom,
+  sameContent,
+  skipClosedReply,
+  syncHostHistory,
+} from "./history-sync.js";
 import { formatCloseFinalTurnId, toCairnSessionId } from "./ids.js";
 import {
-  convertOpenCodeMessagesToTurns,
+  convertOpenCodeMessagesToCandidates,
   isOpenCodeBackgroundResultMessage,
   recordConvertedTurns,
   snapToAtomicBoundary,
+  toRecordedOpenCodeTurns,
   withoutCairnControlMessages,
 } from "./opencode-messages.js";
 import { OpenCodeProviderAdapter } from "./provider-bridge.js";
@@ -48,6 +56,7 @@ import {
   type CairnPluginOptions,
   DEFAULT_OPENCODE_CURSOR,
   type InheritedParentContext,
+  OPENCODE_CONVERTER_VERSION,
   type OpenCodeSessionCursor,
   withoutNudgeAnchor,
 } from "./types.js";
@@ -187,38 +196,59 @@ function assistantTextOf(
 }
 
 /**
- * Where the task opened by a human close starts in `visible` (the projector's rule for a
- * pending boundary advance): the first user message at or after `lastObservedMessageCount`,
- * or, when nothing was observed, the last user message; snapped to an atomic boundary.
- * `visible.length` when there is none (nothing of the next task is in view yet).
+ * Turns the host transcript holds beyond what the newest closed task already archived
+ * (an unobserved close after an OpenCode restart may fetch a transcript an earlier such
+ * close archived; the "already archived" marker is in memory only): the transcript's
+ * candidates are reconciled by content against that task's turns, located by their first
+ * turn (its index is a hint). With no closed task, or none found, the whole transcript.
  */
-function nextTaskBoundary(
-  visible: readonly SessionRequestMessage[],
-  cursor: OpenCodeSessionCursor,
-): number {
-  let boundary = -1;
-  if (cursor.lastObservedMessageCount > 0) {
-    for (
-      let idx = Math.min(cursor.lastObservedMessageCount, visible.length);
-      idx < visible.length;
-      idx += 1
-    ) {
-      if (visible[idx]?.role === "user") {
-        boundary = idx;
-        break;
-      }
-    }
-  } else {
-    for (let idx = visible.length - 1; idx >= 0; idx -= 1) {
-      if (visible[idx]?.role === "user") {
-        boundary = idx;
-        break;
-      }
+function transcriptCandidatesToArchive(
+  session: ContextSession<RequestProjection>,
+  candidates: ReturnType<
+    typeof convertOpenCodeMessagesToCandidates
+  >["candidates"],
+): ReturnType<typeof convertOpenCodeMessagesToCandidates>["candidates"] {
+  const state = session.state;
+  let newest: TaskId | null = null;
+  for (const task of state.tasks.values()) {
+    if (task.taskId !== state.activeTaskId && task.turnIds.length > 0) {
+      newest = task.taskId;
     }
   }
-  return boundary >= 0
-    ? snapToAtomicBoundary(visible, boundary)
-    : visible.length;
+  if (newest === null) {
+    return candidates;
+  }
+  const turns = collectEraTurns(state, -1).filter((t) => t.taskId === newest);
+  const first = turns.find((t) => t.msgIndex !== undefined);
+  if (first === undefined) {
+    return candidates;
+  }
+  let start = candidates.findIndex(
+    (c) =>
+      c.msgIndex === first.msgIndex &&
+      sameContent(first.turnGroup, c.turnGroup),
+  );
+  if (start === -1) {
+    start = candidates.findIndex((c) =>
+      sameContent(first.turnGroup, c.turnGroup),
+    );
+  }
+  if (start === -1) {
+    return candidates;
+  }
+  const r = reconcileFrom(turns, candidates, start);
+  if (r.outcome === "diverged") {
+    return candidates.slice(start + (r.divergedAt ?? 0));
+  }
+  if (r.outcome === "shorter") {
+    return [];
+  }
+  const last = turns[turns.length - 1];
+  const end =
+    last !== undefined && last.msgIndex === undefined
+      ? skipClosedReply(candidates, start + r.matched)
+      : start + r.matched;
+  return candidates.slice(end);
 }
 
 export class CairnSessionManager {
@@ -685,8 +715,9 @@ export class CairnSessionManager {
 
   /**
    * Syncs the turns OpenCode showed the model before a close (from the last `context`
-   * hook) into the closing task. A model-invoked close keeps a fresh trailing user prompt
-   * out of it (`syncEndIndex` excludes it) when the model closed as its first action.
+   * hook) into the closing task, reconciled with the recorded turns like a hook. A
+   * model-invoked close keeps a fresh trailing user prompt out of it (`syncEndIndex`
+   * excludes it) when the model closed as its first action.
    */
   private async syncObservedTurnsBeforeClose(
     session: ContextSession<RequestProjection>,
@@ -701,8 +732,9 @@ export class CairnSessionManager {
     readonly syncEndIndex: number;
     readonly syncedMessageCount: number;
     readonly nextTurnSeq: number;
+    readonly turnSeqFloor?: number;
   }> {
-    let { syncedMessageCount, nextTurnSeq } = position;
+    const { syncedMessageCount, nextTurnSeq } = position;
     if (observed === undefined || observed.length === 0) {
       return { syncEndIndex: 0, syncedMessageCount, nextTurnSeq };
     }
@@ -724,19 +756,56 @@ export class CairnSessionManager {
       syncEndIndex < observed.length
         ? observed.slice(0, syncEndIndex)
         : observed;
-    const startFrom = Math.min(syncedMessageCount, syncSlice.length);
-    if (syncSlice.length > startFrom) {
-      const converted = convertOpenCodeMessagesToTurns(
-        syncSlice,
-        startFrom,
-        this.clock.now(),
-        nextTurnSeq,
-      );
-      await recordConvertedTurns(session, converted.turns);
-      syncedMessageCount = converted.nextSyncedCount;
-      nextTurnSeq = converted.nextTurnSeq;
+    const synced = await syncHostHistory({
+      session,
+      visible: syncSlice,
+      cursor: { ...cursor, syncedMessageCount, nextTurnSeq },
+      nowMs: this.clock.now(),
+      resolveCompaction: false,
+      advanceFallback: "keep",
+      converterVersion: OPENCODE_CONVERTER_VERSION,
+    });
+    return {
+      syncEndIndex,
+      syncedMessageCount: synced.syncedMessageCount,
+      nextTurnSeq: synced.nextTurnSeq,
+      ...(synced.eraChanged ? { turnSeqFloor: synced.turnSeqFloor } : {}),
+    };
+  }
+
+  /**
+   * Withdraws the closing task's turns that start at or after `nextStart` (where the next
+   * task starts in `observed`): a model close keeps the prompt that led to it for the next
+   * task, whose next hook records it there once. Best effort: a failure is logged and the
+   * close goes ahead (the prompt is then archived twice).
+   */
+  private async withdrawTurnsKeptForNextTask(
+    session: ContextSession<RequestProjection>,
+    cursor: OpenCodeSessionCursor,
+    turnSeqFloor: number,
+    nextStart: number,
+  ): Promise<void> {
+    const activeTaskId = session.state.activeTaskId;
+    const kept = collectEraTurns(session.state, turnSeqFloor)
+      .filter(
+        (t) =>
+          t.taskId === activeTaskId &&
+          t.msgIndex !== undefined &&
+          t.msgIndex >= nextStart,
+      )
+      .map((t) => t.turnId);
+    if (kept.length === 0) {
+      return;
     }
-    return { syncEndIndex, syncedMessageCount, nextTurnSeq };
+    try {
+      await session.withdrawTurns(kept);
+    } catch (err) {
+      console.warn(
+        `[opencode-cairn] close could not withdraw ${kept.length} turn(s) kept for the next task (cursor boundary ${cursor.activeTaskStartIndex}); they stay in the closed task's archive too: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   /**
@@ -878,9 +947,12 @@ export class CairnSessionManager {
     );
     let nextTurnSeq = synced.nextTurnSeq;
     if (hostTranscript !== undefined) {
-      const converted = convertOpenCodeMessagesToTurns(
+      const { candidates } = convertOpenCodeMessagesToCandidates(
         hostTranscript,
         0,
+      );
+      const converted = toRecordedOpenCodeTurns(
+        transcriptCandidatesToArchive(session, candidates),
         this.clock.now(),
         nextTurnSeq,
       );
@@ -901,6 +973,25 @@ export class CairnSessionManager {
       );
     }
 
+    // The stored transcript does not line up with the hook's list: its length is what this
+    // close observed, so the next task starts at the first user message after it.
+    const knownCount = Math.max(
+      observed?.length ?? 0,
+      cursor.lastObservedMessageCount,
+      hostTranscript?.length ?? 0,
+    );
+    const nextStart =
+      isAutonomous && observed !== undefined && observed.length > 0
+        ? snapToAtomicBoundary(observed, synced.syncEndIndex)
+        : knownCount;
+    const turnSeqFloor = synced.turnSeqFloor ?? cursor.turnSeqFloor ?? 0;
+    await this.withdrawTurnsKeptForNextTask(
+      session,
+      cursor,
+      turnSeqFloor,
+      nextStart,
+    );
+
     // Captured before closing: core's own ArchiveRef names the task active at close.
     const closedTaskId = session.state.activeTaskId;
     const closed = await session.closeTask({
@@ -916,15 +1007,6 @@ export class CairnSessionManager {
     const nextTaskId = await session.startTask(
       `Task ${session.state.stubs.size + 1}`,
     );
-
-    const knownCount = Math.max(
-      observed?.length ?? 0,
-      cursor.lastObservedMessageCount,
-    );
-    const nextStart =
-      isAutonomous && observed !== undefined && observed.length > 0
-        ? snapToAtomicBoundary(observed, synced.syncEndIndex)
-        : knownCount;
 
     if (isAutonomous && observed !== undefined) {
       setBoundedLru(
@@ -943,6 +1025,9 @@ export class CairnSessionManager {
         : synced.syncedMessageCount,
       lastObservedMessageCount: knownCount,
       pendingBoundaryAdvance: !isAutonomous,
+      ...(synced.turnSeqFloor !== undefined
+        ? { turnSeqFloor: synced.turnSeqFloor }
+        : {}),
     });
     return {
       stubId: closed.stubId,
@@ -974,56 +1059,48 @@ export class CairnSessionManager {
   }
 
   /**
-   * Records the visible messages OpenCode is about to compact that no `context` hook synced
-   * yet (e.g. the final assistant reply), so they reach the archive before the transcript is
-   * replaced by a summary. Starts at the cursor's `syncedMessageCount`; the cursor itself is
-   * left for `resetCursorAfterCompaction`, which raises the turn sequence past these turns.
+   * The `compaction` hook's cursor work: records the visible messages OpenCode is about to
+   * compact that no `context` hook recorded yet (e.g. the final assistant reply), reconciled
+   * with the recorded turns like a hook, so they reach the archive before the transcript is
+   * replaced by a summary; then marks the compaction pending. The next `context` hook
+   * resolves it (a compacted list starts a new era there). Keeps the task boundary, the
+   * pending boundary advance, the nudge anchor and `syncedMessageCount` (the last hook's),
+   * and moves `nextTurnSeq` past the turns recorded here.
    */
-  async syncBeforeCompaction(
+  async prepareCompaction(
     sessionID: string,
     messages: readonly SessionRequestMessage[] | undefined,
   ): Promise<void> {
+    const cursor = await this.loadCursor(sessionID);
+    let next: OpenCodeSessionCursor = cursor;
     // Hosts (or tests) that send no message list have nothing to sync.
-    if (!Array.isArray(messages)) {
-      return;
+    if (Array.isArray(messages)) {
+      const session = await this.getCachedOrOpen(sessionID);
+      const visible = withoutCairnControlMessages(messages);
+      const synced = await syncHostHistory({
+        session,
+        visible,
+        cursor,
+        nowMs: this.clock.now(),
+        resolveCompaction: false,
+        // After a human close, what precedes the next task's first user message belongs
+        // to the closed task (already archived); none in view yet: nothing to record.
+        advanceFallback: "end",
+        converterVersion: OPENCODE_CONVERTER_VERSION,
+      });
+      next = synced.eraChanged
+        ? {
+            ...withoutNudgeAnchor(cursor),
+            activeTaskStartIndex: synced.activeTaskStartIndex,
+            syncedMessageCount: synced.syncedMessageCount,
+            lastObservedMessageCount: visible.length,
+            nextTurnSeq: synced.nextTurnSeq,
+            turnSeqFloor: synced.turnSeqFloor,
+            pendingBoundaryAdvance: false,
+          }
+        : { ...cursor, nextTurnSeq: synced.nextTurnSeq };
     }
-    const cursor = await this.loadCursor(sessionID);
-    const visible = withoutCairnControlMessages(messages);
-    let startFrom = cursor.syncedMessageCount;
-    if (cursor.pendingBoundaryAdvance === true) {
-      // After a human close, what precedes the next task's first user message belongs to the
-      // closed task (already archived): start where the projector would start that task.
-      startFrom = Math.max(startFrom, nextTaskBoundary(visible, cursor));
-    }
-    if (visible.length <= startFrom) {
-      return;
-    }
-    const session = await this.getCachedOrOpen(sessionID);
-    const converted = convertOpenCodeMessagesToTurns(
-      visible,
-      startFrom,
-      this.clock.now(),
-      Math.max(cursor.nextTurnSeq ?? 0, session.state.turns.size),
-    );
-    await recordConvertedTurns(session, converted.turns);
-  }
-
-  async resetCursorAfterCompaction(sessionID: string): Promise<void> {
-    const cursor = await this.loadCursor(sessionID);
-    const session = this.sessions.get(sessionID);
-    const turnSeqFloor = Math.max(
-      cursor.nextTurnSeq ?? 0,
-      session?.state.turns.size ?? 0,
-    );
-    await this.saveCursor(sessionID, {
-      ...withoutNudgeAnchor(cursor),
-      activeTaskStartIndex: 0,
-      syncedMessageCount: 0,
-      lastObservedMessageCount: 0,
-      nextTurnSeq: turnSeqFloor,
-      turnSeqFloor,
-      pendingBoundaryAdvance: false,
-    });
+    await this.saveCursor(sessionID, { ...next, compactionPending: true });
   }
 
   async inspect(sessionID: string): Promise<OpenCodeInspection> {

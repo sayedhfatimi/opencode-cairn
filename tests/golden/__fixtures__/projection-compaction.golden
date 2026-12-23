@@ -349,13 +349,13 @@
   {
     "step": "cursor after compaction",
     "output": {
-      "activeTaskStartIndex": 0,
-      "syncedMessageCount": 0,
-      "lastObservedMessageCount": 0,
-      "nextTurnSeq": 6,
-      "turnSeqFloor": 6,
+      "activeTaskStartIndex": 7,
+      "syncedMessageCount": 8,
+      "lastObservedMessageCount": 8,
+      "nextTurnSeq": 7,
+      "turnSeqFloor": 0,
       "lastModelId": "anthropic/claude-sonnet-5-5",
-      "pendingBoundaryAdvance": false
+      "compactionPending": true
     }
   }
 ]
