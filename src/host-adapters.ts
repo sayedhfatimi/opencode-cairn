@@ -1,12 +1,17 @@
 import type { Context } from "@opencode/plugin/promise/plugin";
+import type { SessionRequestMessage } from "@opencode/plugin/promise/session";
 import { isValidContextWindow } from "./config.js";
 import type { TextGenerator } from "./provider-bridge.js";
 import type {
+  HostTranscriptFetcher,
   ModelContextWindowResolver,
   ParentSessionResolver,
   TrailingAssistantFetcher,
 } from "./session-manager.js";
-import type { CairnPluginOptions } from "./types.js";
+import {
+  CAIRN_CONTROL_METADATA_KEY,
+  type CairnPluginOptions,
+} from "./types.js";
 
 export function createOpenCodeTextGenerator(
   ctx: Context,
@@ -140,5 +145,154 @@ export function createModelContextWindowResolver(
       }
     }
     return null;
+  };
+}
+
+interface StoredToolContent {
+  readonly type?: unknown;
+  readonly text?: unknown;
+}
+
+interface StoredPart {
+  readonly type?: unknown;
+  readonly text?: unknown;
+  readonly id?: unknown;
+  readonly name?: unknown;
+  readonly state?: {
+    readonly status?: unknown;
+    readonly input?: unknown;
+    readonly content?: readonly {
+      readonly type?: unknown;
+      readonly text?: unknown;
+    }[];
+    readonly error?: { readonly message?: unknown };
+  };
+}
+
+interface StoredMessage {
+  readonly type?: unknown;
+  readonly text?: unknown;
+  readonly content?: readonly StoredPart[];
+  readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
+const textOf = (value: unknown): string =>
+  typeof value === "string" ? value : "";
+
+/** The text parts of a stored message's `text` field or `content` text parts. */
+function storedTexts(msg: StoredMessage): string[] {
+  const texts: string[] = [];
+  if (textOf(msg.text).trim().length > 0) texts.push(textOf(msg.text));
+  if (Array.isArray(msg.content)) {
+    for (const part of msg.content) {
+      if (part?.type === "text" && textOf(part.text).trim().length > 0) {
+        texts.push(textOf(part.text));
+      }
+    }
+  }
+  return texts;
+}
+
+/**
+ * Converts OpenCode's stored transcript (`ctx.session.context()`) into request-shaped
+ * messages for archiving: user and non-control synthetic messages become `user` text,
+ * assistant messages keep their text and finished tool calls (each followed by a `tool`
+ * message with its result); reasoning, running tools, /cairn notices and other entries are
+ * left out. Archive content only: indices need not line up with the context hook's list.
+ */
+export function storedTranscriptToRequestMessages(
+  stored: readonly unknown[],
+): SessionRequestMessage[] {
+  const out: SessionRequestMessage[] = [];
+  for (const entry of stored) {
+    const msg = entry as StoredMessage | null;
+    if (msg === null || typeof msg !== "object") continue;
+    if (msg.type === "user" || msg.type === "synthetic") {
+      if (msg.metadata?.[CAIRN_CONTROL_METADATA_KEY] === true) continue;
+      const texts = storedTexts(msg);
+      if (texts.length > 0) {
+        out.push({
+          role: "user",
+          content: texts.map((text) => ({ type: "text", text })),
+        } as unknown as SessionRequestMessage);
+      }
+      continue;
+    }
+    if (msg.type !== "assistant" || !Array.isArray(msg.content)) continue;
+    const parts: unknown[] = [];
+    const results: unknown[] = [];
+    for (const part of msg.content) {
+      if (part?.type === "text" && textOf(part.text).trim().length > 0) {
+        parts.push({ type: "text", text: textOf(part.text) });
+      } else if (
+        part?.type === "tool" &&
+        typeof part.id === "string" &&
+        typeof part.name === "string" &&
+        (part.state?.status === "completed" || part.state?.status === "error")
+      ) {
+        parts.push({
+          type: "tool-call",
+          id: part.id,
+          name: part.name,
+          input: part.state.input ?? {},
+        });
+        const contents: readonly StoredToolContent[] = Array.isArray(
+          part.state.content,
+        )
+          ? part.state.content
+          : [];
+        const output = contents
+          .map((c) => (c?.type === "text" ? textOf(c.text) : ""))
+          .filter((text) => text.length > 0)
+          .join("\n");
+        results.push({
+          type: "tool-result",
+          id: part.id,
+          name: part.name,
+          result:
+            part.state.status === "error"
+              ? {
+                  type: "error",
+                  value: textOf(part.state.error?.message) || output,
+                }
+              : { type: "text", value: output },
+        });
+      }
+    }
+    if (parts.length > 0) {
+      out.push({
+        role: "assistant",
+        content: parts,
+      } as unknown as SessionRequestMessage);
+    }
+    if (results.length > 0) {
+      out.push({
+        role: "tool",
+        content: results,
+      } as unknown as SessionRequestMessage);
+    }
+  }
+  return out;
+}
+
+/**
+ * Fetches the session's stored transcript as request-shaped messages (see
+ * `storedTranscriptToRequestMessages`), or null on hosts without `session.context`.
+ */
+export function createHostTranscriptFetcher(
+  ctx: Context,
+): HostTranscriptFetcher {
+  return async (sessionID: string) => {
+    // Hosts without `session.context` (older or test hosts) have no transcript. Called unbound, as before.
+    const contextFn:
+      | ((input: { readonly sessionID: string }) => Promise<readonly unknown[]>)
+      | undefined = ctx.session.context;
+    if (typeof contextFn !== "function") {
+      return null;
+    }
+    const stored = await contextFn({ sessionID });
+    return Array.isArray(stored)
+      ? storedTranscriptToRequestMessages(stored)
+      : null;
   };
 }

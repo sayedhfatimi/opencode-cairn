@@ -323,6 +323,13 @@ describe("opencode-cairn audit hardening", () => {
       summarizer: new OpenCodeSummarizer(),
       pluginOptions: {},
       fetchTrailingAssistantText: async () => latestAssistantReply,
+      // The host's stored transcript, archived by a close that observed nothing yet.
+      fetchHostTranscript: async () => [
+        userMsg("Task 1 prompt 1"),
+        assistantMsg("Task 1 reply 1"),
+        userMsg("Task 1 prompt 2"),
+        assistantMsg("Final Task 1 answer"),
+      ],
     });
 
     const sid = "sess-mid-close";
