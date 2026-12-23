@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Context } from "@opencode/plugin/promise/plugin";
 import {
   DEFAULT_CACHE_TTL_MS,
   DEFAULT_CONTEXT_WINDOW,
@@ -7,6 +8,7 @@ import {
   resolveDefaultContextWindow,
   resolvePluginOptions,
 } from "../src/config.js";
+import { createOpenCodeTextGenerator } from "../src/host-adapters.js";
 import { toCairnSessionId } from "../src/ids.js";
 import { formatInspection } from "../src/inspection-format.js";
 import { createCairnPlugin } from "../src/plugin.js";
@@ -630,6 +632,142 @@ describe("plugin config validation", () => {
         );
         expect(opened?.approvalMode).toBe("strict");
       }
+    });
+  });
+
+  describe("summarizerModel must be { providerID, id } on every path", () => {
+    const VALID = { providerID: "provider-a", id: "model-a" };
+    const OTHER = { providerID: "provider-b", id: "model-b" };
+    const INVALID_MODELS: readonly unknown[] = [
+      null,
+      "provider-a/model-a",
+      42,
+      true,
+      [],
+      ["provider-a", "model-a"],
+      {},
+      { providerID: "provider-a" },
+      { id: "model-a" },
+      { providerID: "", id: "model-a" },
+      { providerID: "provider-a", id: "" },
+      { providerID: 1, id: "model-a" },
+      { providerID: "provider-a", id: null },
+      Object.assign(new (class ModelRef {})(), VALID),
+    ];
+
+    /**
+     * The `model` OpenCode's text generator receives when the summarizer runs, with the
+     * text generator built as the plugin builds it: `createOpenCodeTextGenerator` over
+     * `resolvePluginOptions(ctx.options, optionsOverride)`. `[]` when no generator is built.
+     */
+    async function generatorModels(
+      raw: unknown,
+      override?: Record<string, unknown>,
+    ): Promise<unknown[]> {
+      const models: unknown[] = [];
+      const ctx = {
+        options: raw,
+        experimental: {
+          generate: {
+            text: async (input: { readonly model?: unknown }) => {
+              models.push(input.model);
+              return { text: "Summary." };
+            },
+          },
+        },
+      } as unknown as Context;
+      const generate = createOpenCodeTextGenerator(
+        ctx,
+        resolvePluginOptions(ctx.options, override as CairnPluginOptions),
+      );
+      await generate?.({ prompt: "Summarize.", system: "Be brief." });
+      return models;
+    }
+
+    test("parsePluginOptions keeps a valid model ref, extra keys included, and drops anything else", () => {
+      expect(parsePluginOptions({ summarizerModel: VALID })).toEqual({
+        summarizerModel: VALID,
+      });
+      const withExtra = { ...VALID, variant: "fast" };
+      expect(parsePluginOptions({ summarizerModel: withExtra })).toEqual({
+        summarizerModel: withExtra,
+      } as never);
+      for (const value of INVALID_MODELS) {
+        const parsed = parsePluginOptions({
+          summarizerModel: value,
+          approvalMode: "strict",
+        });
+        expect(parsed).toEqual({ approvalMode: "strict" });
+        expect("summarizerModel" in parsed).toBe(false);
+      }
+    });
+
+    test("an invalid override falls back to the opencode.jsonc value, else no summarizer model", () => {
+      for (const value of INVALID_MODELS) {
+        expect(
+          resolvePluginOptions({ summarizerModel: VALID }, {
+            summarizerModel: value,
+          } as never),
+        ).toEqual({ summarizerModel: VALID });
+        const noConfig = resolvePluginOptions({}, {
+          summarizerModel: value,
+        } as never);
+        expect(noConfig).toEqual({});
+        expect("summarizerModel" in noConfig).toBe(false);
+      }
+      expect(
+        resolvePluginOptions(
+          { summarizerModel: VALID },
+          { summarizerModel: OTHER },
+        ),
+      ).toEqual({ summarizerModel: OTHER });
+    });
+
+    test("an invalid opencode.jsonc value builds no text generator, so it never reaches OpenCode", async () => {
+      for (const value of INVALID_MODELS) {
+        expect(await generatorModels({ summarizerModel: value })).toEqual([]);
+      }
+    });
+
+    test("an invalid override over a valid opencode.jsonc value sends the opencode.jsonc model", async () => {
+      for (const value of INVALID_MODELS) {
+        expect(
+          await generatorModels(
+            { summarizerModel: VALID },
+            { summarizerModel: value },
+          ),
+        ).toEqual([VALID]);
+      }
+    });
+
+    test("a valid model ref reaches the text generator unchanged; a valid override wins", async () => {
+      expect(await generatorModels({ summarizerModel: VALID })).toEqual([
+        VALID,
+      ]);
+      const withExtra = { ...VALID, variant: "fast" };
+      expect(await generatorModels({ summarizerModel: withExtra })).toEqual([
+        withExtra,
+      ]);
+      expect(
+        await generatorModels(
+          { summarizerModel: VALID },
+          { summarizerModel: OTHER },
+        ),
+      ).toEqual([OTHER]);
+    });
+
+    test("createOpenCodeTextGenerator builds no generator for a malformed value that skipped parsing", () => {
+      const ctx = {} as unknown as Context;
+      for (const value of INVALID_MODELS) {
+        expect(
+          createOpenCodeTextGenerator(ctx, {
+            summarizerModel: value,
+          } as never),
+        ).toBeUndefined();
+      }
+      expect(
+        createOpenCodeTextGenerator(ctx, { summarizerModel: VALID }),
+      ).toBeDefined();
     });
   });
 });
