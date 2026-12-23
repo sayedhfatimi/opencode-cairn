@@ -1,6 +1,7 @@
 import {
   resolveZone4NudgeThreshold,
   type SessionInspection,
+  toSingleLine,
 } from "@sayedhfatimi/cairn/core";
 import { INSPECT_MODEL_TAG, modelTag, ZONE_MODEL_TAG } from "./authority.js";
 import { DEFAULT_CACHE_TTL_MS } from "./config.js";
@@ -9,6 +10,7 @@ import {
   DEFAULT_OPENCODE_CURSOR,
   type OpenCodeSessionCursor,
 } from "./types.js";
+import { renderedPinContent } from "./zone-render.js";
 
 /** Living Plan characters shown in the inspect summary line. */
 const PLAN_PREVIEW_CHARS = 100;
@@ -105,7 +107,9 @@ export function formatInspection(
     lines.push("Consolidated Pins (Zone 3):");
     for (const p of snapshot.consolidatedPins) {
       const tag = modelTag(p.authority, INSPECT_MODEL_TAG);
-      lines.push(`  - ${p.pinId}${tag}: ${p.content}`);
+      lines.push(
+        `  - ${p.pinId}${tag}: ${renderedPinContent(p.content, p.authority)}`,
+      );
     }
   }
   if (snapshot.inPlacePins.length > 0) {
@@ -114,7 +118,9 @@ export function formatInspection(
     );
     for (const p of snapshot.inPlacePins) {
       const tag = modelTag(p.authority, INSPECT_MODEL_TAG);
-      lines.push(`  - ${p.pinId}${tag}: ${p.content}`);
+      lines.push(
+        `  - ${p.pinId}${tag}: ${renderedPinContent(p.content, p.authority)}`,
+      );
     }
   }
   if (snapshot.activeLessons.length > 0) {
@@ -128,7 +134,7 @@ export function formatInspection(
     for (const stub of snapshot.activeStubs) {
       const tag = modelTag(stub.authority, ZONE_MODEL_TAG);
       lines.push(
-        `  - [${stub.outcome}${tag}] ${stub.summaryLine} (${stub.archiveRefs.join(", ")})`,
+        `  - [${stub.outcome}${tag}] ${toSingleLine(stub.summaryLine)} (${stub.archiveRefs.join(", ")})`,
       );
     }
   }
@@ -140,7 +146,7 @@ export function formatInspection(
       const suffix =
         prop.payload.kind === "plan" ? ` (reason: ${prop.payload.reason})` : "";
       lines.push(
-        `  - ${prop.proposalId} (${prop.kind}): ${prop.payload.content}${suffix}`,
+        `  - ${prop.proposalId} (${prop.kind}): ${toSingleLine(prop.payload.content)}${suffix}`,
       );
     }
   }
