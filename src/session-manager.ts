@@ -82,6 +82,9 @@ const PARENT_ID_CACHE_SIZE_FACTOR = 4;
 /** Model ids whose catalog context window is kept in memory. */
 const CONTEXT_WINDOW_CACHE_SIZE = 256;
 
+/** A model the catalog did not list is looked up again after this long. */
+const CONTEXT_WINDOW_MISS_RETRY_MS = 60_000;
+
 /** Drops the least recently inserted entry once `map` holds `maxSize` entries. */
 function evictOldestWhenFull<K, V>(map: Map<K, V>, maxSize: number): void {
   if (map.size >= maxSize) {
@@ -215,8 +218,14 @@ export class CairnSessionManager {
     string,
     readonly SessionRequestMessage[]
   >();
-  /** Catalog context window per model id (null: not in the catalog); failures are not kept. */
-  private readonly contextWindowCache = new Map<string, number | null>();
+  /**
+   * Catalog context window per model id: a hit is kept; a miss (null: not in the catalog)
+   * only until CONTEXT_WINDOW_MISS_RETRY_MS has passed; failures are not kept.
+   */
+  private readonly contextWindowCache = new Map<
+    string,
+    { readonly window: number | null; readonly checkedAt: number }
+  >();
   /**
    * Each child's inherited parent snapshot and the child task it was taken for (null: taken
    * before the child had a cached task), kept in memory only.
@@ -225,10 +234,10 @@ export class CairnSessionManager {
     string,
     { readonly taskId: TaskId | null; readonly context: InheritedParentContext }
   >();
-  /** The model id each live session's provider was built for. */
-  private readonly providerModelIds = new WeakMap<
+  /** The model id each live session's provider was built for, and whether its window came from the catalog. */
+  private readonly providerBuilds = new WeakMap<
     ContextSession<RequestProjection>,
-    string
+    { readonly modelId: string; readonly fromCatalog: boolean }
   >();
   private readonly sessionLocks = new KeyedMutex();
 
@@ -267,12 +276,20 @@ export class CairnSessionManager {
    */
   private async resolveContextWindow(
     modelId: string | undefined,
-  ): Promise<number> {
-    const fallback = resolveDefaultContextWindow(this.pluginOptions);
+  ): Promise<{ readonly window: number; readonly fromCatalog: boolean }> {
+    const fallback = {
+      window: resolveDefaultContextWindow(this.pluginOptions),
+      fromCatalog: false,
+    };
     if (modelId === undefined || this.resolveModelContextWindow === undefined) {
       return fallback;
     }
-    if (!this.contextWindowCache.has(modelId)) {
+    let entry = this.contextWindowCache.get(modelId);
+    if (
+      entry === undefined ||
+      (entry.window === null &&
+        this.clock.now() - entry.checkedAt >= CONTEXT_WINDOW_MISS_RETRY_MS)
+    ) {
       let resolved: number | null;
       try {
         const window = await this.resolveModelContextWindow(modelId);
@@ -281,24 +298,51 @@ export class CairnSessionManager {
         // Not cached: a transient catalog failure is retried on the next request.
         return fallback;
       }
+      entry = { window: resolved, checkedAt: this.clock.now() };
       setBoundedLru(
         this.contextWindowCache,
         modelId,
-        resolved,
+        entry,
         CONTEXT_WINDOW_CACHE_SIZE,
       );
     }
-    return this.contextWindowCache.get(modelId) ?? fallback;
+    return entry.window !== null
+      ? { window: entry.window, fromCatalog: true }
+      : fallback;
   }
 
-  private async buildProvider(
-    modelId: string | undefined,
-  ): Promise<OpenCodeProviderAdapter> {
-    return new OpenCodeProviderAdapter({
-      modelId: modelId ?? DEFAULT_PROVIDER_MODEL_ID,
-      maxContextWindow: await this.resolveContextWindow(modelId),
-      cacheTTLMs: resolveDefaultCacheTTLMs(this.pluginOptions),
-    });
+  private async buildProvider(modelId: string | undefined): Promise<{
+    readonly provider: OpenCodeProviderAdapter;
+    readonly fromCatalog: boolean;
+  }> {
+    const { window, fromCatalog } = await this.resolveContextWindow(modelId);
+    return {
+      provider: new OpenCodeProviderAdapter({
+        modelId: modelId ?? DEFAULT_PROVIDER_MODEL_ID,
+        maxContextWindow: window,
+        cacheTTLMs: resolveDefaultCacheTTLMs(this.pluginOptions),
+      }),
+      fromCatalog,
+    };
+  }
+
+  /**
+   * Whether a cached session must switch provider for `modelId`: another model, or a
+   * provider built on a catalog miss whose model the catalog now lists.
+   */
+  private async needsProviderSwitch(
+    session: ContextSession<RequestProjection>,
+    modelId: string,
+  ): Promise<boolean> {
+    const built = this.providerBuilds.get(session);
+    if (built?.modelId !== modelId) {
+      return true;
+    }
+    return (
+      !built.fromCatalog &&
+      this.resolveModelContextWindow !== undefined &&
+      (await this.resolveContextWindow(modelId)).fromCatalog
+    );
   }
 
   private buildBudget(): BudgetConfig {
@@ -533,12 +577,14 @@ export class CairnSessionManager {
       // session a command opened (or resumed) without a model must still switch to it.
       if (
         modelId !== undefined &&
-        this.providerModelIds.get(cached) !== modelId
+        (await this.needsProviderSwitch(cached, modelId))
       ) {
-        const switched = cached.switchProvider(
-          await this.buildProvider(modelId),
-        );
-        this.providerModelIds.set(switched, modelId);
+        const built = await this.buildProvider(modelId);
+        const switched = cached.switchProvider(built.provider);
+        this.providerBuilds.set(switched, {
+          modelId,
+          fromCatalog: built.fromCatalog,
+        });
         this.cacheSession(sessionID, switched);
         return switched;
       }
@@ -547,7 +593,7 @@ export class CairnSessionManager {
     }
 
     const cairnId = toCairnSessionId(sessionID);
-    const provider = await this.buildProvider(modelId);
+    const { provider, fromCatalog } = await this.buildProvider(modelId);
     const exists = await this.store.exists(cairnId);
     const session = exists
       ? await ContextSession.resume({
@@ -574,7 +620,10 @@ export class CairnSessionManager {
           snapshotIntervalEvents: SNAPSHOT_INTERVAL_EVENTS,
         });
 
-    this.providerModelIds.set(session, provider.modelId);
+    this.providerBuilds.set(session, {
+      modelId: provider.modelId,
+      fromCatalog,
+    });
     this.cacheSession(sessionID, session);
     return session;
   }
