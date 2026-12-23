@@ -70,6 +70,30 @@ describe("context window from OpenCode's model catalog (R4-12)", () => {
     expect(calls).toBe(5);
   });
 
+  test("the resolver prefers limit.input when the model accepts less input than its context", async () => {
+    const resolve = createModelContextWindowResolver({
+      model: {
+        list: async () => ({
+          data: [
+            {
+              id: "gpt-5.5",
+              providerID: "openai",
+              limit: { context: 400_000, input: 272_000, output: 128_000 },
+            },
+            {
+              id: "bad-input",
+              providerID: "openai",
+              limit: { context: 128_000, input: 0, output: 16_000 },
+            },
+          ],
+        }),
+      },
+    } as unknown as Context);
+    expect(await resolve("openai/gpt-5.5")).toBe(272_000);
+    // An invalid input limit falls back to the context limit.
+    expect(await resolve("openai/bad-input")).toBe(128_000);
+  });
+
   test("the resolver returns null on hosts without a model catalog", async () => {
     const resolve = createModelContextWindowResolver({} as unknown as Context);
     expect(await resolve("anthropic/claude-sonnet-5-5")).toBeNull();
