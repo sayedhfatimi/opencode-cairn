@@ -603,6 +603,7 @@
     "step": "cursor key uses the raw session id",
     "output": [
       "cairn:cursor:oc/slash session",
+      "cairn:stream-seg:oc_slash session:0",
       "cairn:stream:oc_slash session"
     ]
   },

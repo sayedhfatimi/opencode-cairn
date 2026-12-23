@@ -3,10 +3,12 @@ import {
   asEventId,
   asSessionId,
   CAIRN_SCHEMA_VERSION,
+  type CanonicalEvent,
   ConcurrencyConflictError,
   DEFAULT_BUDGET_CONFIG,
 } from "@sayedhfatimi/cairn/core";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
+import type { StorageLike } from "../src/types.js";
 import { createMemoryStorage } from "./helpers.js";
 
 describe("OpenCodeStorageSessionStore", () => {
@@ -59,3 +61,368 @@ describe("OpenCodeStorageSessionStore", () => {
     expect(await store.exists(sid)).toBe(false);
   });
 });
+
+/** One storage call: the operation and its key. */
+type StorageOp = readonly ["get" | "set" | "remove", string];
+
+/**
+ * A `StorageLike` over a `Map` that records every call and, with `yieldEachCall`, yields to
+ * the event loop inside each one so concurrent callers interleave as they would on a real
+ * asynchronous store.
+ */
+function createRecordingStorage(options?: {
+  readonly yieldEachCall?: boolean;
+}) {
+  const map = new Map<string, unknown>();
+  const ops: StorageOp[] = [];
+  const pause = async () => {
+    if (options?.yieldEachCall === true) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+  const storage: StorageLike = {
+    get: async (key) => {
+      ops.push(["get", key]);
+      await pause();
+      return structuredClone(map.get(key));
+    },
+    set: async (key, value) => {
+      ops.push(["set", key]);
+      await pause();
+      map.set(key, structuredClone(value));
+    },
+    remove: async (key) => {
+      ops.push(["remove", key]);
+      await pause();
+      map.delete(key);
+    },
+  };
+  return { map, ops, storage };
+}
+
+const SEG_SID = asSessionId("seg-sess");
+const HEAD_KEY = "cairn:stream:seg-sess";
+const seg = (n: number) => `cairn:stream-seg:seg-sess:${n}`;
+
+/** A minimal canonical event with `seq`; `padBytes` adds an ASCII payload of that size. */
+function makeEvent(seq: number, padBytes = 0): CanonicalEvent {
+  return {
+    schemaVersion: CAIRN_SCHEMA_VERSION,
+    eventId: asEventId(`ev-${seq}`),
+    sessionId: SEG_SID,
+    seq,
+    timestamp: 1_000 + seq,
+    type: "LessonAdded",
+    lessonId: `lesson-${seq}`,
+    content: "x".repeat(padBytes),
+  } as unknown as CanonicalEvent;
+}
+
+/** Appends events `from..to` one per call, each with the right `expectedSeq`. */
+async function appendRange(
+  store: OpenCodeStorageSessionStore,
+  from: number,
+  to: number,
+  padBytes = 0,
+): Promise<void> {
+  for (let seq = from; seq <= to; seq += 1) {
+    await store.appendEvents(SEG_SID, seq - 1, [makeEvent(seq, padBytes)]);
+  }
+}
+
+const seqsOf = (events: readonly CanonicalEvent[]) => events.map((e) => e.seq);
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const setsOf = (ops: readonly StorageOp[]) =>
+  ops.filter(([op]) => op === "set").map(([, key]) => key);
+
+describe("segmented event stream (R4-07)", () => {
+  test("(a) an append writes one segment, then the head, and nothing else", async () => {
+    const { ops, storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 3);
+    ops.length = 0;
+    await store.appendEvents(SEG_SID, 3, [makeEvent(4)]);
+    expect(setsOf(ops)).toEqual([seg(0), HEAD_KEY]);
+    expect(ops.filter(([op]) => op === "remove")).toEqual([]);
+    expect(map.get(HEAD_KEY)).toEqual({
+      schemaVersion: CAIRN_SCHEMA_VERSION,
+      sessionId: "seg-sess",
+      streamLayout: 2,
+      lastSeq: 4,
+      segmentCount: 1,
+    });
+    expect(Object.keys(map.get(HEAD_KEY) as object)).toEqual([
+      "schemaVersion",
+      "sessionId",
+      "streamLayout",
+      "lastSeq",
+      "segmentCount",
+    ]);
+    expect(seqsOf((map.get(seg(0)) as SegmentValue).events)).toEqual(
+      range(1, 4),
+    );
+  });
+
+  test("(b) the 65th event opens segment 1", async () => {
+    const { ops, storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 64);
+    expect(map.has(seg(1))).toBe(false);
+    ops.length = 0;
+    await store.appendEvents(SEG_SID, 64, [makeEvent(65)]);
+    expect(setsOf(ops)).toEqual([seg(1), HEAD_KEY]);
+    expect((map.get(seg(0)) as SegmentValue).events).toHaveLength(64);
+    expect(seqsOf((map.get(seg(1)) as SegmentValue).events)).toEqual([65]);
+    expect((map.get(HEAD_KEY) as HeadValue).segmentCount).toBe(2);
+  });
+
+  test("(c) a single event over the byte cap gets a segment to itself", async () => {
+    const { storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 2);
+    await store.appendEvents(SEG_SID, 2, [makeEvent(3, 200 * 1024)]);
+    await store.appendEvents(SEG_SID, 3, [makeEvent(4)]);
+    expect(seqsOf((map.get(seg(0)) as SegmentValue).events)).toEqual([1, 2]);
+    expect(seqsOf((map.get(seg(1)) as SegmentValue).events)).toEqual([3]);
+    expect(seqsOf((map.get(seg(2)) as SegmentValue).events)).toEqual([4]);
+    expect(seqsOf(await store.loadEvents(SEG_SID))).toEqual(range(1, 4));
+  });
+
+  test("(c2) a batch is never split across segments", async () => {
+    const { storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 63);
+    await store.appendEvents(
+      SEG_SID,
+      63,
+      range(64, 70).map((s) => makeEvent(s)),
+    );
+    expect(seqsOf((map.get(seg(0)) as SegmentValue).events)).toEqual(
+      range(1, 70),
+    );
+    expect(map.has(seg(1))).toBe(false);
+  });
+
+  test("(d) loadEvents across segments, with and without afterSeq", async () => {
+    const { storage } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 150);
+    expect(seqsOf(await store.loadEvents(SEG_SID))).toEqual(range(1, 150));
+    expect(seqsOf(await store.loadEvents(SEG_SID, { afterSeq: 100 }))).toEqual(
+      range(101, 150),
+    );
+    expect(seqsOf(await store.loadEvents(SEG_SID, { afterSeq: 0 }))).toEqual(
+      range(1, 150),
+    );
+    expect(await store.loadEvents(SEG_SID, { afterSeq: 150 })).toEqual([]);
+  });
+
+  test("(e) a stale expectedSeq conflicts, and an empty append writes nothing", async () => {
+    const { ops, storage } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 3);
+    await expect(
+      store.appendEvents(SEG_SID, 2, [makeEvent(3)]),
+    ).rejects.toThrow(ConcurrencyConflictError);
+    await expect(store.appendEvents(SEG_SID, 2, [])).rejects.toThrow(
+      ConcurrencyConflictError,
+    );
+    ops.length = 0;
+    await store.appendEvents(SEG_SID, 3, []);
+    expect(setsOf(ops)).toEqual([]);
+    await store.appendEvents(asSessionId("seg-empty"), 0, []);
+    expect(setsOf(ops)).toEqual([]);
+  });
+
+  test("(f) a segment written without its head is invisible and overwritten by the next append", async () => {
+    const { storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 5);
+    // Crash between the segment write and the head write of seq 6.
+    const tail = map.get(seg(0)) as SegmentValue;
+    map.set(seg(0), { ...tail, events: [...tail.events, makeEvent(6, 10)] });
+    expect(seqsOf(await store.loadEvents(SEG_SID))).toEqual(range(1, 5));
+    await store.appendEvents(SEG_SID, 5, [makeEvent(6)]);
+    const reloaded = await store.loadEvents(SEG_SID);
+    expect(seqsOf(reloaded)).toEqual(range(1, 6));
+    expect(reloaded[5]).toEqual(makeEvent(6));
+  });
+
+  test("(f2) the same crash with the cleaned tail at the cap opens a new segment and rewrites the tail", async () => {
+    const { ops, storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 64);
+    const tail = map.get(seg(0)) as SegmentValue;
+    map.set(seg(0), { ...tail, events: [...tail.events, makeEvent(65, 10)] });
+    ops.length = 0;
+    await store.appendEvents(SEG_SID, 64, [makeEvent(65)]);
+    expect(setsOf(ops)).toEqual([seg(0), seg(1), HEAD_KEY]);
+    expect(seqsOf((map.get(seg(0)) as SegmentValue).events)).toEqual(
+      range(1, 64),
+    );
+    expect(seqsOf((map.get(seg(1)) as SegmentValue).events)).toEqual([65]);
+    expect(seqsOf(await store.loadEvents(SEG_SID))).toEqual(range(1, 65));
+  });
+
+  test("(g) exists does exactly one get of the stream key and never writes", async () => {
+    const { ops, storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    expect(await store.exists(SEG_SID)).toBe(false);
+    await appendRange(store, 1, 3);
+    const legacySid = asSessionId("seg-legacy");
+    map.set("cairn:stream:seg-legacy", {
+      schemaVersion: CAIRN_SCHEMA_VERSION,
+      sessionId: "seg-legacy",
+      events: [makeEvent(1)],
+    });
+    for (const [sid, key, expected] of [
+      [asSessionId("seg-absent"), "cairn:stream:seg-absent", false],
+      [SEG_SID, HEAD_KEY, true],
+      [legacySid, "cairn:stream:seg-legacy", true],
+    ] as const) {
+      ops.length = 0;
+      expect(await store.exists(sid)).toBe(expected);
+      expect(ops).toEqual([["get", key]]);
+    }
+  });
+
+  describe("(h) corrupt layouts throw", () => {
+    const CORRUPT = /Corrupt cairn event stream/;
+    const cases: ReadonlyArray<
+      readonly [string, (map: Map<string, unknown>) => void]
+    > = [
+      ["a missing segment", (map) => map.delete(seg(0))],
+      [
+        "a bad head schemaVersion",
+        (map) =>
+          map.set(HEAD_KEY, {
+            ...(map.get(HEAD_KEY) as HeadValue),
+            schemaVersion: 999,
+          }),
+      ],
+      [
+        "a bad streamLayout",
+        (map) =>
+          map.set(HEAD_KEY, {
+            ...(map.get(HEAD_KEY) as HeadValue),
+            streamLayout: 3,
+          }),
+      ],
+      [
+        "a bad segment schemaVersion",
+        (map) =>
+          map.set(seg(1), {
+            ...(map.get(seg(1)) as SegmentValue),
+            schemaVersion: 999,
+          }),
+      ],
+      [
+        "a seq gap",
+        (map) => {
+          const s1 = map.get(seg(1)) as SegmentValue;
+          map.set(seg(1), { ...s1, events: s1.events.slice(1) });
+        },
+      ],
+      [
+        "a head lastSeq beyond the last stored event",
+        (map) =>
+          map.set(HEAD_KEY, {
+            ...(map.get(HEAD_KEY) as HeadValue),
+            lastSeq: 71,
+          }),
+      ],
+      [
+        "a value that is neither a head nor a legacy stream",
+        (map) => map.set(HEAD_KEY, { schemaVersion: CAIRN_SCHEMA_VERSION }),
+      ],
+    ];
+    for (const [label, corrupt] of cases) {
+      test(label, async () => {
+        const { storage, map } = createRecordingStorage();
+        const store = new OpenCodeStorageSessionStore(storage);
+        await appendRange(store, 1, 70);
+        corrupt(map);
+        await expect(store.loadEvents(SEG_SID)).rejects.toThrow(CORRUPT);
+      });
+    }
+  });
+
+  test("(i) clearSession leaves no stream key, including an orphan at segmentCount", async () => {
+    const { storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 70);
+    map.set(seg(2), {
+      schemaVersion: CAIRN_SCHEMA_VERSION,
+      sessionId: "seg-sess",
+      events: [makeEvent(71)],
+    });
+    await store.clearSession(SEG_SID);
+    expect([...map.keys()].filter((k) => k.startsWith("cairn:stream"))).toEqual(
+      [],
+    );
+    expect(await store.exists(SEG_SID)).toBe(false);
+  });
+
+  test("(j) concurrent appends, loads and a clear on one session serialize", async () => {
+    const { storage, map } = createRecordingStorage({ yieldEachCall: true });
+    const store = new OpenCodeStorageSessionStore(storage);
+    const work: Promise<unknown>[] = [];
+    const loads: Promise<readonly CanonicalEvent[]>[] = [];
+    for (let seq = 1; seq <= 80; seq += 1) {
+      work.push(store.appendEvents(SEG_SID, seq - 1, [makeEvent(seq)]));
+      if (seq % 10 === 0) {
+        loads.push(store.loadEvents(SEG_SID));
+      }
+    }
+    await Promise.all(work);
+    for (const [i, load] of (await Promise.all(loads)).entries()) {
+      expect(seqsOf(load)).toEqual(range(1, (i + 1) * 10));
+    }
+    const finalLoad = store.loadEvents(SEG_SID);
+    const clear = store.clearSession(SEG_SID);
+    const afterClear = store.loadEvents(SEG_SID);
+    expect(seqsOf(await finalLoad)).toEqual(range(1, 80));
+    await clear;
+    expect(await afterClear).toEqual([]);
+    expect([...map.keys()].filter((k) => k.startsWith("cairn:stream"))).toEqual(
+      [],
+    );
+  });
+
+  test("(j2) a legacy migration triggered from inside appendEvents does not deadlock", async () => {
+    const { storage, map } = createRecordingStorage({ yieldEachCall: true });
+    const store = new OpenCodeStorageSessionStore(storage);
+    map.set(HEAD_KEY, {
+      schemaVersion: CAIRN_SCHEMA_VERSION,
+      sessionId: "seg-sess",
+      events: range(1, 3).map((s) => makeEvent(s)),
+    });
+    const done = Promise.all([
+      store.appendEvents(SEG_SID, 3, [makeEvent(4)]),
+      store.loadEvents(SEG_SID),
+    ]);
+    const timeout = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("deadlock")), 2_000),
+    );
+    const [, loaded] = (await Promise.race([done, timeout])) as [
+      unknown,
+      readonly CanonicalEvent[],
+    ];
+    expect(seqsOf(loaded)).toEqual(range(1, 4));
+  });
+});
+
+interface SegmentValue {
+  readonly schemaVersion: number;
+  readonly sessionId: string;
+  readonly events: CanonicalEvent[];
+}
+
+interface HeadValue {
+  readonly schemaVersion: number;
+  readonly sessionId: string;
+  readonly streamLayout: number;
+  readonly lastSeq: number;
+  readonly segmentCount: number;
+}

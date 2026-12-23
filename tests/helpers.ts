@@ -34,6 +34,43 @@ export function createMemoryStorage(): {
   };
 }
 
+/**
+ * The events of the stream stored for `sessionId` in a raw storage map, read the way the
+ * store lays them out: the head at `cairn:stream:<sid>` bounds the segments
+ * `cairn:stream-seg:<sid>:<n>` (events past `lastSeq` are not committed). A legacy v0.10
+ * value (one `events` array) is returned as is. `null` when there is no stream.
+ */
+export function storedEvents<T = Record<string, unknown>>(
+  map: ReadonlyMap<string, unknown>,
+  sessionId: string,
+): T[] | null {
+  const raw = map.get(`cairn:stream:${sessionId}`) as
+    | {
+        readonly events?: readonly T[];
+        readonly lastSeq?: number;
+        readonly segmentCount?: number;
+      }
+    | undefined;
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (Array.isArray(raw.events)) {
+    return [...raw.events];
+  }
+  const events: T[] = [];
+  for (let index = 0; index < (raw.segmentCount ?? 0); index += 1) {
+    const segment = map.get(`cairn:stream-seg:${sessionId}:${index}`) as
+      | { readonly events: readonly T[] }
+      | undefined;
+    for (const event of segment?.events ?? []) {
+      if ((event as { readonly seq: number }).seq <= (raw.lastSeq ?? 0)) {
+        events.push(event);
+      }
+    }
+  }
+  return events;
+}
+
 export function userMsg(
   text: string,
   metadata?: Record<string, unknown>,

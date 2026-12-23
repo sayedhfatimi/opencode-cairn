@@ -17,6 +17,7 @@ import {
   createFakeHost,
   createMemoryStorage,
   makeEvent,
+  storedEvents,
   toolResultMsg,
   userMsg,
 } from "./helpers.js";
@@ -40,10 +41,7 @@ interface StoredEvent {
 }
 
 function eventsOf(host: FakeHost, sid: string): StoredEvent[] {
-  const stream = host.storage.get(`cairn:stream:${sid}`) as
-    | { readonly events: readonly StoredEvent[] }
-    | undefined;
-  return stream === undefined ? [] : [...stream.events];
+  return storedEvents<StoredEvent>(host.storage, sid) ?? [];
 }
 
 /** Text of every TurnRecorded event (text blocks or a tool exchange's preamble). */

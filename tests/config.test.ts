@@ -16,7 +16,12 @@ import { OpenCodeSummarizer } from "../src/provider-bridge.js";
 import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
 import type { CairnPluginOptions } from "../src/types.js";
-import { createFakeHost, createMemoryStorage, userMsg } from "./helpers.js";
+import {
+  createFakeHost,
+  createMemoryStorage,
+  storedEvents,
+  userMsg,
+} from "./helpers.js";
 
 /** The TTL the real plugin entry point resolves from `ctx.options` plus a programmatic override. */
 async function effectiveTtlLine(
@@ -53,10 +58,7 @@ async function openedEvent(
   if (typeof cleanup === "function") {
     await cleanup();
   }
-  const stream = host.storage.get(`cairn:stream:${sid}`) as
-    | { readonly events: ReadonlyArray<Record<string, unknown>> }
-    | undefined;
-  return stream?.events[0];
+  return storedEvents(host.storage, sid)?.[0];
 }
 
 /** The `SessionOpened` event a session manager given `pluginOptions` directly persists. */
@@ -70,10 +72,7 @@ async function managerOpenedEvent(
     pluginOptions: pluginOptions as CairnPluginOptions,
   });
   await manager.getOrOpen("direct-sess");
-  const stream = map.get("cairn:stream:direct-sess") as
-    | { readonly events: ReadonlyArray<Record<string, unknown>> }
-    | undefined;
-  return stream?.events[0];
+  return storedEvents(map, "direct-sess")?.[0];
 }
 
 describe("plugin config validation", () => {
@@ -94,11 +93,9 @@ describe("plugin config validation", () => {
     await session.saveSnapshot();
 
     // The persisted SessionOpened event carries the defaults, not the invalid values.
-    const stream = map.get("cairn:stream:cfg-sess") as {
-      readonly events: ReadonlyArray<Record<string, unknown>>;
-    };
-    expect(stream.events[0]?.approvalMode).toBe("strict");
-    expect(stream.events[0]?.coldCacheMode).toBe("advisory");
+    const events = storedEvents(map, "cfg-sess") ?? [];
+    expect(events[0]?.approvalMode).toBe("strict");
+    expect(events[0]?.coldCacheMode).toBe("advisory");
 
     // Core's snapshot validator accepts the snapshot, so a resume starts from it
     // instead of replaying the whole event log.

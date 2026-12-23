@@ -29,6 +29,7 @@ import {
   createFakeHost,
   createMemoryStorage,
   makeEvent as makeBaseEvent,
+  storedEvents,
   userMsg,
 } from "./helpers.js";
 
@@ -120,17 +121,13 @@ describe("opencode-cairn audit hardening", () => {
       const context = (messages: SessionRequestMessage[]) =>
         host.runContext(host.makeContextEvent(sid, messages.slice()));
       const events = () =>
-        (
-          host.storage.get(`cairn:stream:${sid}`) as {
-            readonly events: readonly {
-              readonly type: string;
-              readonly turnIds?: readonly string[];
-              readonly turnGroup?: {
-                readonly content?: readonly { readonly text: string }[];
-              };
-            }[];
-          }
-        ).events;
+        storedEvents<{
+          readonly type: string;
+          readonly turnIds?: readonly string[];
+          readonly turnGroup?: {
+            readonly content?: readonly { readonly text: string }[];
+          };
+        }>(host.storage, sid) ?? [];
       const recorded = (text: string) =>
         events().filter(
           (e) =>

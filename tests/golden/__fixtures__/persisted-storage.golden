@@ -419,7 +419,7 @@
       "lastModelId": "anthropic/claude-sonnet-5-5"
     }
   },
-  "cairn:stream:oc-gold-store": {
+  "cairn:stream-seg:oc-gold-store:0": {
     "schemaVersion": 1,
     "sessionId": "oc-gold-store",
     "events": [
@@ -842,5 +842,12 @@
         "title": "Task 4"
       }
     ]
+  },
+  "cairn:stream:oc-gold-store": {
+    "schemaVersion": 1,
+    "sessionId": "oc-gold-store",
+    "streamLayout": 2,
+    "lastSeq": 28,
+    "segmentCount": 1
   }
 }
