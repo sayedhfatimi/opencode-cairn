@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type {
+  SessionCompaction,
   SessionContext,
   SessionRequestMessage,
 } from "@opencode/plugin/promise/session";
@@ -12,6 +13,7 @@ import {
   convertOpenCodeMessagesToTurns,
   snapToAtomicBoundary,
 } from "../src/opencode-messages.js";
+import { createCairnPlugin } from "../src/plugin.js";
 import { projectOpenCodeContext } from "../src/projector.js";
 import {
   inferCacheWriteToReadRatio,
@@ -24,6 +26,7 @@ import { renderCairnSystemPartsFromSnapshot } from "../src/zone-render.js";
 import {
   assistantMsg,
   assistantToolCallMsg,
+  createFakeHost,
   createMemoryStorage,
   makeEvent as makeBaseEvent,
   userMsg,
@@ -105,6 +108,77 @@ describe("opencode-cairn audit hardening", () => {
     expect(r3.cursor.nextTurnSeq).toBe(7);
     expect(r3.cursor.turnSeqFloor).toBe(5);
     expect(session.state.turns.size).toBe(7);
+  });
+
+  test("through the hooks: a real revert withdraws and re-records, a real compaction starts a new era (R4-13)", async () => {
+    const host = createFakeHost();
+    const plugin = createCairnPlugin({ clock: new ManualClock(1_000) });
+    const dispose = await plugin.setup(host.ctx);
+    try {
+      const sid = "hooks-revert-compaction";
+      await host.runCommand(sid, "plan Survive reverts and compaction.");
+      const context = (messages: SessionRequestMessage[]) =>
+        host.runContext(host.makeContextEvent(sid, messages.slice()));
+      const events = () =>
+        (
+          host.storage.get(`cairn:stream:${sid}`) as {
+            readonly events: readonly {
+              readonly type: string;
+              readonly turnIds?: readonly string[];
+              readonly turnGroup?: {
+                readonly content?: readonly { readonly text: string }[];
+              };
+            }[];
+          }
+        ).events;
+      const recorded = (text: string) =>
+        events().filter(
+          (e) =>
+            e.type === "TurnRecorded" &&
+            e.turnGroup?.content?.map((b) => b.text).join("\n") === text,
+        ).length;
+      const withdrawn = () =>
+        events()
+          .filter((e) => e.type === "TurnsWithdrawn")
+          .flatMap((e) => [...(e.turnIds ?? [])]);
+
+      // A same-length revert-and-retype (R4-02).
+      const base = [userMsg("Q1"), assistantMsg("A1")];
+      await context([...base, userMsg("Q2-OLD")]);
+      await context([...base, userMsg("Q2-NEW")]);
+      expect(withdrawn()).toHaveLength(1);
+      expect(recorded("Q2-NEW")).toBe(1);
+
+      // A real compaction: the hook syncs and marks it pending, the next hook resolves it.
+      const before = [...base, userMsg("Q2-NEW"), assistantMsg("A2")];
+      await host.runCompaction(
+        host.makeContextEvent(
+          sid,
+          before.slice(),
+        ) as unknown as SessionCompaction,
+      );
+      const pending = host.storage.get(`cairn:cursor:${sid}`) as {
+        readonly compactionPending?: boolean;
+        readonly turnSeqFloor?: number;
+      };
+      expect(pending.compactionPending).toBe(true);
+      expect(pending.turnSeqFloor ?? 0).toBe(0);
+      await context([userMsg("<conversation-checkpoint>S"), userMsg("Q3")]);
+      const after = host.storage.get(`cairn:cursor:${sid}`) as {
+        readonly compactionPending?: boolean;
+        readonly turnSeqFloor?: number;
+        readonly activeTaskStartIndex: number;
+      };
+      expect(after.compactionPending).toBeUndefined();
+      expect(after.turnSeqFloor).toBe(5);
+      expect(after.activeTaskStartIndex).toBe(0);
+      for (const text of ["Q1", "A1", "Q2-NEW", "A2", "Q3"]) {
+        expect(recorded(text)).toBe(1);
+      }
+      expect(withdrawn()).toHaveLength(1);
+    } finally {
+      await dispose?.();
+    }
   });
 
   test("closeAndAdvanceTask syncs trailing final assistant reply for lossless cairn_restore and warns on pending proposals", async () => {
