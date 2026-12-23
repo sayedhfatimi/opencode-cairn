@@ -89,28 +89,31 @@ function jsonByteLength(value: unknown): number {
 }
 
 /**
- * `events` packed into segments in order: a segment is closed once it holds
- * `SEGMENT_MAX_EVENTS` events or `SEGMENT_MAX_BYTES` bytes, and an event that would take
- * a non-empty segment past the byte cap starts the next one.
+ * `events` packed into segments in order, by the rule appends use: an event starts a new
+ * segment when the current one already holds `SEGMENT_MAX_EVENTS` events, or when adding
+ * it would take the segment's JSON (`emptySegmentBytes` for the wrapper, plus each event
+ * and its comma) past `SEGMENT_MAX_BYTES`. An event over the cap gets a segment to itself.
  */
-function packSegments(events: readonly CanonicalEvent[]): CanonicalEvent[][] {
+function packSegments(
+  events: readonly CanonicalEvent[],
+  emptySegmentBytes: number,
+): CanonicalEvent[][] {
   const segments: CanonicalEvent[][] = [];
   let current: CanonicalEvent[] = [];
-  let bytes = 0;
+  let bytes = emptySegmentBytes;
   for (const event of events) {
     const size = jsonByteLength(event);
     if (
       current.length > 0 &&
       (current.length >= SEGMENT_MAX_EVENTS ||
-        bytes >= SEGMENT_MAX_BYTES ||
-        bytes + size > SEGMENT_MAX_BYTES)
+        bytes + 1 + size > SEGMENT_MAX_BYTES)
     ) {
       segments.push(current);
       current = [];
-      bytes = 0;
+      bytes = emptySegmentBytes;
     }
+    bytes += (current.length > 0 ? 1 : 0) + size;
     current.push(event);
-    bytes += size;
   }
   if (current.length > 0) {
     segments.push(current);
@@ -292,7 +295,10 @@ export class OpenCodeStorageSessionStore implements SessionStore {
         `schemaVersion=${String(legacy.schemaVersion)}`,
       );
     }
-    const segments = packSegments(legacy.events);
+    const segments = packSegments(
+      legacy.events,
+      jsonByteLength(this.segmentValue(sessionId, [])),
+    );
     for (const [index, events] of segments.entries()) {
       await this.writeSegmentUnlocked(sessionId, index, events);
     }

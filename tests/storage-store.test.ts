@@ -485,6 +485,29 @@ describe("legacy v0.10 stream migration (R4-07)", () => {
     );
   });
 
+  test("migration packs segments by the same byte measure as appends: no segment over the cap", async () => {
+    const { storage, map } = createRecordingStorage();
+    // 32 events whose sizes sum to 10 bytes under 128 KiB: their segment's JSON (wrapper,
+    // commas) is over it, so the last event must start segment 1.
+    const eventBytes = (e: CanonicalEvent) =>
+      new TextEncoder().encode(JSON.stringify(e)).length;
+    const events = range(1, 31).map((s) => makeEvent(s, 4_000));
+    const used = events.reduce((a, e) => a + eventBytes(e), 0);
+    const last = makeEvent(32, 0);
+    events.push(makeEvent(32, 128 * 1024 - 10 - used - eventBytes(last)));
+    expect(events.reduce((a, e) => a + eventBytes(e), 0)).toBe(128 * 1024 - 10);
+    map.set(HEAD_KEY, { ...legacyValue(0), events });
+    const store = new OpenCodeStorageSessionStore(storage);
+    await store.loadEvents(SEG_SID);
+    for (let n = 0; n < (map.get(HEAD_KEY) as HeadValue).segmentCount; n += 1) {
+      const bytes = new TextEncoder().encode(
+        JSON.stringify(map.get(seg(n))),
+      ).length;
+      expect(bytes).toBeLessThanOrEqual(128 * 1024);
+    }
+    expect((map.get(HEAD_KEY) as HeadValue).segmentCount).toBe(2);
+  });
+
   test("a legacy value is migrated on appendEvents, then appended to", async () => {
     const { storage, map } = createRecordingStorage();
     map.set(HEAD_KEY, legacyValue(3));
