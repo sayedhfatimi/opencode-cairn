@@ -67,6 +67,8 @@ export interface CairnPluginOptions {
   readonly summarizerModel?: {
     readonly providerID: string;
     readonly id: string;
+    /** OpenCode's optional model variant; when set, a non-blank string. */
+    readonly variant?: string;
   };
 }
 
