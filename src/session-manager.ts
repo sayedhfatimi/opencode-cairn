@@ -61,6 +61,11 @@ export type ParentSessionResolver = (
   sessionID: string,
 ) => Promise<string | null>;
 
+/** The session's stored transcript as request-shaped messages, or null when unavailable. */
+export type HostTranscriptFetcher = (
+  sessionID: string,
+) => Promise<readonly SessionRequestMessage[] | null>;
+
 /** Resolves a cairn model id (`<providerID>/<id>`) to its catalog context window, or null. */
 export type ModelContextWindowResolver = (
   modelId: string,
@@ -117,6 +122,11 @@ export interface SessionManagerOptions {
    * `defaultContextWindow`.
    */
   readonly resolveModelContextWindow?: ModelContextWindowResolver;
+  /**
+   * Optional host callback returning the session's whole stored transcript (via
+   * ctx.session.context), used by a human close when this process observed nothing yet.
+   */
+  readonly fetchHostTranscript?: HostTranscriptFetcher;
   /** Maximum cached live ContextSession handles retained in memory (default 64). */
   readonly maxCachedSessions?: number;
 }
@@ -185,6 +195,7 @@ export class CairnSessionManager {
   private readonly resolveModelContextWindow:
     | ModelContextWindowResolver
     | undefined;
+  private readonly fetchHostTranscript: HostTranscriptFetcher | undefined;
   private readonly maxCachedSessions: number;
   private readonly sessions = new Map<
     string,
@@ -230,6 +241,7 @@ export class CairnSessionManager {
     this.fetchTrailingAssistantText = options.fetchTrailingAssistantText;
     this.resolveParentSessionId = options.resolveParentSessionId;
     this.resolveModelContextWindow = options.resolveModelContextWindow;
+    this.fetchHostTranscript = options.fetchHostTranscript;
     this.maxCachedSessions =
       options.maxCachedSessions ?? DEFAULT_MAX_CACHED_SESSIONS;
   }
@@ -642,6 +654,38 @@ export class CairnSessionManager {
   }
 
   /**
+   * For a human close when this process has observed no transcript (e.g. after an OpenCode
+   * restart, before any `context` hook) and nothing is recorded or synced yet: records the
+   * host's stored transcript into the closing task. Returns whether it was archived; false
+   * when the host has none or the fetch fails (best effort).
+   */
+  private async archiveHostTranscriptBeforeClose(
+    sessionID: string,
+    session: ContextSession<RequestProjection>,
+    nextTurnSeq: number,
+  ): Promise<{ readonly archived: boolean; readonly nextTurnSeq: number }> {
+    if (this.fetchHostTranscript === undefined) {
+      return { archived: false, nextTurnSeq };
+    }
+    try {
+      const transcript = await this.fetchHostTranscript(sessionID);
+      if (transcript === null || transcript.length === 0) {
+        return { archived: false, nextTurnSeq };
+      }
+      const converted = convertOpenCodeMessagesToTurns(
+        transcript,
+        0,
+        this.clock.now(),
+        nextTurnSeq,
+      );
+      await recordConvertedTurns(session, converted.turns);
+      return { archived: true, nextTurnSeq: converted.nextTurnSeq };
+    } catch {
+      return { archived: false, nextTurnSeq };
+    }
+  }
+
+  /**
    * For a human `/cairn close`, records the final assistant reply that arrived after the
    * last `context` hook (fetched from the host) so the closed task's archive is lossless.
    * Best effort: host failures are ignored. Returns the next turn sequence.
@@ -717,13 +761,32 @@ export class CairnSessionManager {
         ),
       },
     );
-    const nextTurnSeq = isAutonomous
-      ? synced.nextTurnSeq
-      : await this.syncTrailingAssistantReply(
+    // Nothing observed in this process and nothing recorded or synced: the host transcript
+    // is the only record of what the close would prune.
+    const activeTaskId = session.state.activeTaskId;
+    const unobserved =
+      !isAutonomous &&
+      observed === undefined &&
+      cursor.syncedMessageCount === 0 &&
+      (activeTaskId === null ||
+        (session.state.tasks.get(activeTaskId)?.turnIds.length ?? 0) === 0);
+    const fromHost = unobserved
+      ? await this.archiveHostTranscriptBeforeClose(
           sessionID,
           session,
           synced.nextTurnSeq,
-        );
+        )
+      : { archived: false, nextTurnSeq: synced.nextTurnSeq };
+    // Never prune what was not archived: without the host transcript the next hook keeps it.
+    const keepUnarchived = unobserved && !fromHost.archived;
+    const nextTurnSeq =
+      isAutonomous || fromHost.archived
+        ? fromHost.nextTurnSeq
+        : await this.syncTrailingAssistantReply(
+            sessionID,
+            session,
+            synced.nextTurnSeq,
+          );
 
     // Captured before closing: core's own ArchiveRef names the task active at close.
     const closedTaskId = session.state.activeTaskId;
@@ -766,7 +829,7 @@ export class CairnSessionManager {
         ? Math.min(synced.syncedMessageCount, nextStart)
         : synced.syncedMessageCount,
       lastObservedMessageCount: knownCount,
-      pendingBoundaryAdvance: !isAutonomous,
+      pendingBoundaryAdvance: !isAutonomous && !keepUnarchived,
     });
     return {
       stubId: closed.stubId,

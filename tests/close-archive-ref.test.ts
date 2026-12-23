@@ -5,6 +5,7 @@ import {
   makeArchiveRef,
   parseArchiveRef,
 } from "@sayedhfatimi/cairn/core";
+import { storedTranscriptToRequestMessages } from "../src/host-adapters.js";
 import { toCairnSessionId } from "../src/ids.js";
 import { createCairnPlugin } from "../src/plugin.js";
 import { projectOpenCodeContext } from "../src/projector.js";
@@ -163,5 +164,155 @@ describe("human-mode first close (R4-06)", () => {
     } finally {
       await dispose?.();
     }
+  });
+});
+
+describe("first close after an OpenCode restart, before any hook (R4-06 follow-up)", () => {
+  const TASK1 = [
+    userMsg("Where is the retry budget set?"),
+    assistantMsg("UNARCHIVED_ANSWER_5150: in config/retry.ts."),
+  ];
+  /** The same transcript as OpenCode stores it (`ctx.session.context()`). */
+  const STORED = [
+    { type: "user", id: "m1", text: "Where is the retry budget set?" },
+    {
+      type: "assistant",
+      id: "m2",
+      content: [
+        { type: "reasoning", text: "hidden" },
+        { type: "text", text: "UNARCHIVED_ANSWER_5150: in config/retry.ts." },
+      ],
+    },
+    {
+      type: "synthetic",
+      id: "m3",
+      text: "cairn session: inactive",
+      metadata: { cairnControl: true },
+    },
+  ];
+
+  async function restartThenClose(
+    controllerMode: "human" | "autonomous",
+    sessionContext?: () => Promise<readonly unknown[]>,
+  ) {
+    const host = createFakeHost(
+      sessionContext !== undefined ? { sessionContext } : {},
+    );
+    const options = { optionsOverride: { controllerMode } } as const;
+    const sid = `restart-close-${controllerMode}`;
+    const first = createCairnPlugin({
+      clock: new ManualClock(1_000),
+      ...options,
+    });
+    const disposeFirst = await first.setup(host.ctx);
+    await host.runContext(host.makeContextEvent(sid, TASK1.slice()));
+    await disposeFirst?.();
+
+    // OpenCode restarts: same storage, new plugin; the human closes before any hook.
+    const second = createCairnPlugin({
+      clock: new ManualClock(2_000),
+      ...options,
+    });
+    const dispose = await second.setup(host.ctx);
+    try {
+      const closeOut = await host.runCommand(sid, "close Retry budget located");
+      const ref = closeOut.match(/ref: (cairn:\/\/[^,)\s]+)/)?.[1] ?? "";
+      const next = host.makeContextEvent(sid, [
+        ...TASK1,
+        userMsg("[next task]"),
+      ]);
+      await host.runContext(next);
+      const restored = await host.runTool(sid, "cairn_restore", {
+        archiveRef: ref,
+      });
+      return { sent: JSON.stringify(next.messages), restored };
+    } finally {
+      await dispose?.();
+    }
+  }
+
+  for (const mode of ["human", "autonomous"] as const) {
+    test(`${mode}: the close archives the host transcript, so what it prunes restores`, async () => {
+      const { sent, restored } = await restartThenClose(mode, async () =>
+        STORED.slice(),
+      );
+      expect(sent.includes("UNARCHIVED_ANSWER_5150")).toBe(false);
+      expect(restored.includes("Where is the retry budget set?")).toBe(true);
+      expect(restored.includes("UNARCHIVED_ANSWER_5150")).toBe(true);
+      expect(restored.includes("cairn session: inactive")).toBe(false);
+    });
+
+    test(`${mode}: without a host transcript the close prunes nothing it could not archive`, async () => {
+      const { sent } = await restartThenClose(mode);
+      expect(sent.includes("UNARCHIVED_ANSWER_5150")).toBe(true);
+      expect(sent.includes("[next task]")).toBe(true);
+    });
+  }
+});
+
+describe("stored transcript conversion", () => {
+  test("keeps text and finished tool calls with their results; drops reasoning, running tools and /cairn notices", () => {
+    const messages = storedTranscriptToRequestMessages([
+      { type: "user", text: "Read the config" },
+      {
+        type: "assistant",
+        content: [
+          { type: "reasoning", text: "hidden" },
+          { type: "text", text: "Reading." },
+          {
+            type: "tool",
+            id: "t1",
+            name: "read",
+            state: {
+              status: "completed",
+              input: { path: "cfg" },
+              content: [{ type: "text", text: "CONFIG_FILE_CONTENTS" }],
+            },
+          },
+          {
+            type: "tool",
+            id: "t2",
+            name: "bash",
+            state: { status: "error", input: {}, error: { message: "boom" } },
+          },
+          {
+            type: "tool",
+            id: "t3",
+            name: "bash",
+            state: { status: "running" },
+          },
+        ],
+      },
+      { type: "synthetic", text: "notice", metadata: { cairnControl: true } },
+      { type: "system", text: "ignored" },
+    ]);
+    expect(messages).toEqual([
+      { role: "user", content: [{ type: "text", text: "Read the config" }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Reading." },
+          { type: "tool-call", id: "t1", name: "read", input: { path: "cfg" } },
+          { type: "tool-call", id: "t2", name: "bash", input: {} },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            id: "t1",
+            name: "read",
+            result: { type: "text", value: "CONFIG_FILE_CONTENTS" },
+          },
+          {
+            type: "tool-result",
+            id: "t2",
+            name: "bash",
+            result: { type: "error", value: "boom" },
+          },
+        ],
+      },
+    ] as never);
   });
 });
