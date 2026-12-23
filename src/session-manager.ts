@@ -186,6 +186,41 @@ function assistantTextOf(
   return null;
 }
 
+/**
+ * Where the task opened by a human close starts in `visible` (the projector's rule for a
+ * pending boundary advance): the first user message at or after `lastObservedMessageCount`,
+ * or, when nothing was observed, the last user message; snapped to an atomic boundary.
+ * `visible.length` when there is none (nothing of the next task is in view yet).
+ */
+function nextTaskBoundary(
+  visible: readonly SessionRequestMessage[],
+  cursor: OpenCodeSessionCursor,
+): number {
+  let boundary = -1;
+  if (cursor.lastObservedMessageCount > 0) {
+    for (
+      let idx = Math.min(cursor.lastObservedMessageCount, visible.length);
+      idx < visible.length;
+      idx += 1
+    ) {
+      if (visible[idx]?.role === "user") {
+        boundary = idx;
+        break;
+      }
+    }
+  } else {
+    for (let idx = visible.length - 1; idx >= 0; idx -= 1) {
+      if (visible[idx]?.role === "user") {
+        boundary = idx;
+        break;
+      }
+    }
+  }
+  return boundary >= 0
+    ? snapToAtomicBoundary(visible, boundary)
+    : visible.length;
+}
+
 export class CairnSessionManager {
   private readonly store: OpenCodeStorageSessionStore;
   private readonly summarizer: SummarizationPort;
@@ -924,13 +959,19 @@ export class CairnSessionManager {
     }
     const cursor = await this.loadCursor(sessionID);
     const visible = withoutCairnControlMessages(messages);
-    if (visible.length <= cursor.syncedMessageCount) {
+    let startFrom = cursor.syncedMessageCount;
+    if (cursor.pendingBoundaryAdvance === true) {
+      // After a human close, what precedes the next task's first user message belongs to the
+      // closed task (already archived): start where the projector would start that task.
+      startFrom = Math.max(startFrom, nextTaskBoundary(visible, cursor));
+    }
+    if (visible.length <= startFrom) {
       return;
     }
     const session = await this.getCachedOrOpen(sessionID);
     const converted = convertOpenCodeMessagesToTurns(
       visible,
-      cursor.syncedMessageCount,
+      startFrom,
       this.clock.now(),
       Math.max(cursor.nextTurnSeq ?? 0, session.state.turns.size),
     );
