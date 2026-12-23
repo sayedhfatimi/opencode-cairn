@@ -2,6 +2,26 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.10.0 (2026-12-23)
+
+Review sweep, phase 2: history sync. **Now depends on `@sayedhfatimi/cairn` `^0.11.0`**, and with it brings in cairn 0.10.0's changes (see cairn's changelog). **Downgrade note:** once a session has withdrawn turns, opencode-cairn 0.9.0 or earlier can't replay its log and fails open (cairn stops shaping that session).
+
+### Fixes
+
+- Every path that records OpenCode history (the message hook, the close, the sync before compaction, the host-transcript archive) now reconciles the history against cairn's log, so a message is recorded once however often a hook runs (RX-03).
+- A revert or edit of earlier messages withdraws the recorded turns from the point where the history diverged, and closed tasks stay pruned (R4-01, R4-02). Rewrites that OpenCode or another plugin makes on every request, such as clearing old tool output, count as drift rather than a revert.
+- A compaction is confirmed on the next hook before cairn relies on it, so the compaction summary is never hidden from the model (R4-03, new cursor key `compactionPending`). Messages that survive a compaction are recorded again in order.
+- A close no longer archives the same messages twice, and a model close finds the prompt it keeps for the next task by its content.
+- If the sync before compaction fails, the compaction prompt still keeps Zones 2–3 and the guard.
+
+### Changed (model-visible)
+
+- Model-written text in Zones 2–3 and in `/cairn inspect` / `cairn_inspect` (pins, stubs, a plan proposal's reason) is rendered on one line (R4-04).
+
+### Removed
+
+- `CairnSessionManager.syncBeforeCompaction` and `resetCursorAfterCompaction`; use `prepareCompaction`.
+
 ## 0.9.0 (2026-12-23)
 
 Review sweep, phase 1.
