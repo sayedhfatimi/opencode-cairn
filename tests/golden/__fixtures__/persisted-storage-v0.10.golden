@@ -1,0 +1,846 @@
+{
+  "cairn:cursor:oc-gold-store": {
+    "activeTaskStartIndex": 8,
+    "syncedMessageCount": 8,
+    "lastObservedMessageCount": 8,
+    "nextTurnSeq": 6,
+    "turnSeqFloor": 0,
+    "lastModelId": "anthropic/claude-sonnet-5-5",
+    "pendingBoundaryAdvance": true
+  },
+  "cairn:snapshot:oc-gold-store": {
+    "snapshotVersion": 1,
+    "schemaVersion": 1,
+    "sessionId": "oc-gold-store",
+    "seq": 25,
+    "anchorEventId": "ev-mywpiww0-15-0zik0zj",
+    "createdAt": 1800000000000,
+    "state": {
+      "opened": true,
+      "sessionId": "oc-gold-store",
+      "approvalMode": "provisional",
+      "coldCacheMode": "advisory",
+      "controllerMode": "autonomous",
+      "budget": {
+        "outputReserve": 8192,
+        "lessonsCap": 1500,
+        "pinsSoftCap": 8000,
+        "minWorkingHeadroom": 16384,
+        "compactionThreshold": 48000,
+        "minReclaimTokens": 2000,
+        "maskRecencyTurns": 2,
+        "minMaskTargetTokens": 400,
+        "compactionKeepRecentTurns": 1,
+        "coldCacheThresholdTokens": 4000
+      },
+      "lastSeq": 25,
+      "lastEventId": "ev-mywpiww0-15-0zik0zj",
+      "activeTaskId": "task-mywpiww0-s-0zik0zj",
+      "livingPlan": {
+        "revision": 1,
+        "content": "Ship the checkout service.\n- Keep webhooks idempotent.",
+        "reason": "Updated via /cairn plan",
+        "sourceTaskId": "task-mywpiww0-1-0zik0zj",
+        "epistemicStatus": "authoritative",
+        "updatedAt": 1800000000000,
+        "updatedSeq": 3
+      },
+      "planHistory": [
+        {
+          "revision": 1,
+          "content": "Ship the checkout service.\n- Keep webhooks idempotent.",
+          "reason": "Updated via /cairn plan",
+          "sourceTaskId": "task-mywpiww0-1-0zik0zj",
+          "epistemicStatus": "authoritative",
+          "updatedAt": 1800000000000,
+          "updatedSeq": 3
+        }
+      ],
+      "tasks": [
+        [
+          "task-mywpiww0-1-0zik0zj",
+          {
+            "taskId": "task-mywpiww0-1-0zik0zj",
+            "status": "completed",
+            "startedAt": 1800000000000,
+            "startedSeq": 2,
+            "turnIds": [
+              "oc-t1-m0",
+              "oc-t2-m1",
+              "oc-t3-m3"
+            ],
+            "closedAt": 1800000000000,
+            "closedSeq": 12,
+            "stubId": "stub-mywpiww0-j-0zik0zj"
+          }
+        ],
+        [
+          "task-mywpiww0-k-0zik0zj",
+          {
+            "taskId": "task-mywpiww0-k-0zik0zj",
+            "title": "Task 2",
+            "status": "abandoned",
+            "startedAt": 1800000000000,
+            "startedSeq": 13,
+            "turnIds": [
+              "oc-t4-m4",
+              "oc-t5-m5"
+            ],
+            "closedAt": 1800000000000,
+            "closedSeq": 17,
+            "stubId": "stub-mywpiww0-r-0zik0zj"
+          }
+        ],
+        [
+          "task-mywpiww0-s-0zik0zj",
+          {
+            "taskId": "task-mywpiww0-s-0zik0zj",
+            "title": "Task 3",
+            "status": "active",
+            "startedAt": 1800000000000,
+            "startedSeq": 18,
+            "turnIds": [
+              "oc-t6-m7"
+            ]
+          }
+        ]
+      ],
+      "taskOrder": [
+        "task-mywpiww0-1-0zik0zj",
+        "task-mywpiww0-k-0zik0zj",
+        "task-mywpiww0-s-0zik0zj"
+      ],
+      "turns": [
+        [
+          "oc-t1-m0",
+          {
+            "taskId": "task-mywpiww0-1-0zik0zj",
+            "seq": 4,
+            "turnGroup": {
+              "kind": "user_turn",
+              "turnId": "oc-t1-m0",
+              "content": [
+                {
+                  "kind": "text",
+                  "text": "Task 1: design the webhook handler."
+                }
+              ],
+              "timestamp": 1800000000000
+            }
+          }
+        ],
+        [
+          "oc-t2-m1",
+          {
+            "taskId": "task-mywpiww0-1-0zik0zj",
+            "seq": 9,
+            "turnGroup": {
+              "kind": "tool_exchange",
+              "turnId": "oc-t2-m1",
+              "assistantPreamble": [
+                {
+                  "kind": "text",
+                  "text": "Calling read"
+                }
+              ],
+              "toolUses": [
+                {
+                  "kind": "tool_use",
+                  "toolCallId": "call-1",
+                  "name": "read",
+                  "input": {
+                    "path": "src/webhooks.ts"
+                  }
+                }
+              ],
+              "toolResults": [
+                {
+                  "kind": "tool_result",
+                  "toolCallId": "call-1",
+                  "content": "export function handle(req) {\n  return verify(req);\n}"
+                }
+              ],
+              "timestamp": 1800000000000
+            }
+          }
+        ],
+        [
+          "oc-t3-m3",
+          {
+            "taskId": "task-mywpiww0-1-0zik0zj",
+            "seq": 10,
+            "turnGroup": {
+              "kind": "assistant_turn",
+              "turnId": "oc-t3-m3",
+              "content": [
+                {
+                  "kind": "text",
+                  "text": "Webhook design: verify HMAC, then enqueue."
+                }
+              ],
+              "timestamp": 1800000000001
+            }
+          }
+        ],
+        [
+          "oc-t4-m4",
+          {
+            "taskId": "task-mywpiww0-k-0zik0zj",
+            "seq": 14,
+            "turnGroup": {
+              "kind": "user_turn",
+              "turnId": "oc-t4-m4",
+              "content": [
+                {
+                  "kind": "text",
+                  "text": "Task 2: try a synchronous retry loop."
+                }
+              ],
+              "timestamp": 1800000000000
+            }
+          }
+        ],
+        [
+          "oc-t5-m5",
+          {
+            "taskId": "task-mywpiww0-k-0zik0zj",
+            "seq": 15,
+            "turnGroup": {
+              "kind": "tool_exchange",
+              "turnId": "oc-t5-m5",
+              "assistantPreamble": [
+                {
+                  "kind": "text",
+                  "text": "Calling bash"
+                }
+              ],
+              "toolUses": [
+                {
+                  "kind": "tool_use",
+                  "toolCallId": "call-2",
+                  "name": "bash",
+                  "input": {
+                    "command": "bun test retries"
+                  }
+                }
+              ],
+              "toolResults": [
+                {
+                  "kind": "tool_result",
+                  "toolCallId": "call-2",
+                  "content": "1 fail: retry loop blocks the worker"
+                }
+              ],
+              "timestamp": 1800000000001
+            }
+          }
+        ],
+        [
+          "oc-t6-m7",
+          {
+            "taskId": "task-mywpiww0-s-0zik0zj",
+            "seq": 19,
+            "turnGroup": {
+              "kind": "user_turn",
+              "turnId": "oc-t6-m7",
+              "content": [
+                {
+                  "kind": "text",
+                  "text": "Task 3: implement exponential backoff."
+                }
+              ],
+              "timestamp": 1800000000000
+            }
+          }
+        ]
+      ],
+      "pins": [
+        [
+          "pin-mywpiww0-8-0zik0zj",
+          {
+            "pinId": "pin-mywpiww0-8-0zik0zj",
+            "kind": "verbatim",
+            "status": "active",
+            "placement": "consolidated",
+            "content": "Webhooks verify HMAC-SHA256 before parsing.",
+            "epistemicStatus": "authoritative",
+            "provenance": {
+              "sourceTaskId": "task-mywpiww0-1-0zik0zj"
+            },
+            "createdTaskId": "task-mywpiww0-1-0zik0zj",
+            "createdAt": 1800000000000,
+            "createdSeq": 6
+          }
+        ],
+        [
+          "pin-mywpiww0-a-0zik0zj",
+          {
+            "pinId": "pin-mywpiww0-a-0zik0zj",
+            "kind": "verbatim",
+            "status": "active",
+            "placement": "consolidated",
+            "content": "Retry budget is 3 attempts.",
+            "epistemicStatus": "authoritative",
+            "authority": "model_autonomous",
+            "provenance": {
+              "sourceTaskId": "task-mywpiww0-1-0zik0zj"
+            },
+            "createdTaskId": "task-mywpiww0-1-0zik0zj",
+            "createdAt": 1800000000000,
+            "createdSeq": 7
+          }
+        ],
+        [
+          "pin-mywpiww0-12-0zik0zj",
+          {
+            "pinId": "pin-mywpiww0-12-0zik0zj",
+            "kind": "verbatim",
+            "status": "active",
+            "placement": "in-place",
+            "content": "Backoff caps at 30 seconds.",
+            "epistemicStatus": "authoritative",
+            "provenance": {
+              "sourceTaskId": "task-mywpiww0-s-0zik0zj"
+            },
+            "createdTaskId": "task-mywpiww0-s-0zik0zj",
+            "createdAt": 1800000000000,
+            "createdSeq": 24
+          }
+        ],
+        [
+          "pin-mywpiww0-14-0zik0zj",
+          {
+            "pinId": "pin-mywpiww0-14-0zik0zj",
+            "kind": "distilled",
+            "status": "active",
+            "placement": "in-place",
+            "content": "Jitter is +/- 20 percent.",
+            "epistemicStatus": "authoritative",
+            "authority": "model_autonomous",
+            "provenance": {
+              "sourceTaskId": "task-mywpiww0-s-0zik0zj"
+            },
+            "createdTaskId": "task-mywpiww0-s-0zik0zj",
+            "createdAt": 1800000000000,
+            "createdSeq": 25
+          }
+        ]
+      ],
+      "lessons": [
+        [
+          "lesson-mywpiww0-c-0zik0zj",
+          {
+            "lessonId": "lesson-mywpiww0-c-0zik0zj",
+            "content": "Always verify signatures before parsing JSON.",
+            "tokenCount": 12,
+            "status": "active",
+            "epistemicStatus": "authoritative",
+            "sourceTaskId": "task-mywpiww0-1-0zik0zj",
+            "createdAt": 1800000000000,
+            "createdSeq": 8
+          }
+        ]
+      ],
+      "stubs": [
+        [
+          "stub-mywpiww0-j-0zik0zj",
+          {
+            "stubId": "stub-mywpiww0-j-0zik0zj",
+            "taskId": "task-mywpiww0-1-0zik0zj",
+            "outcome": "completed",
+            "summaryLine": "Task 1: webhook design settled",
+            "archiveRefs": [
+              "cairn://oc-gold-store/task-mywpiww0-1-0zik0zj"
+            ],
+            "status": "active",
+            "createdAt": 1800000000000,
+            "createdSeq": 12
+          }
+        ],
+        [
+          "stub-mywpiww0-r-0zik0zj",
+          {
+            "stubId": "stub-mywpiww0-r-0zik0zj",
+            "taskId": "task-mywpiww0-k-0zik0zj",
+            "outcome": "abandoned",
+            "summaryLine": "Task 2: synchronous retry loop blocks the worker",
+            "archiveRefs": [
+              "cairn://oc-gold-store/task-mywpiww0-k-0zik0zj"
+            ],
+            "status": "active",
+            "authority": "model_autonomous",
+            "createdAt": 1800000000000,
+            "createdSeq": 17
+          }
+        ]
+      ],
+      "proposals": [
+        [
+          "prop-mywpiww0-y-0zik0zj",
+          {
+            "proposalId": "prop-mywpiww0-y-0zik0zj",
+            "kind": "pin",
+            "status": "proposed",
+            "epistemicStatus": "derived",
+            "payload": {
+              "kind": "pin",
+              "pinKind": "distilled",
+              "content": "Use exponential backoff."
+            },
+            "provenance": {
+              "sourceTaskId": "task-mywpiww0-s-0zik0zj"
+            },
+            "createdTaskId": "task-mywpiww0-s-0zik0zj",
+            "createdAt": 1800000000000,
+            "createdSeq": 22
+          }
+        ]
+      ],
+      "maskBatches": [],
+      "compactions": [],
+      "restoredSpans": [
+        {
+          "restoreId": "restore-mywpiww0-11-0zik0zj",
+          "taskId": "task-mywpiww0-s-0zik0zj",
+          "archiveRef": "cairn://oc-gold-store/task-mywpiww0-1-0zik0zj",
+          "sourceTaskId": "task-mywpiww0-1-0zik0zj",
+          "turnIds": [
+            "oc-t1-m0",
+            "oc-t2-m1",
+            "oc-t3-m3"
+          ],
+          "content": "Task 1: design the webhook handler.\n---\nCalling read\ntool_use:read:call-1:{\"path\":\"src/webhooks.ts\"}\ntool_result:call-1:export function handle(req) {\n  return verify(req);\n}\n---\nWebhook design: verify HMAC, then enqueue.",
+          "createdAt": 1800000000000,
+          "createdSeq": 23
+        }
+      ],
+      "lastRequestAt": 1800000000000,
+      "lastPrefixFingerprint": "a0a21ddfc2f3b4554f12adc4db115887724cb52e38a0b364b11e043382fa55fc",
+      "lastModelId": "anthropic/claude-sonnet-5-5"
+    }
+  },
+  "cairn:stream:oc-gold-store": {
+    "schemaVersion": 1,
+    "sessionId": "oc-gold-store",
+    "events": [
+      {
+        "eventId": "ev-mywpiww0-2-0zik0zj",
+        "seq": 1,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SessionOpened",
+        "sessionId": "oc-gold-store",
+        "approvalMode": "strict",
+        "coldCacheMode": "advisory",
+        "controllerMode": "autonomous",
+        "budget": {
+          "outputReserve": 8192,
+          "lessonsCap": 1500,
+          "pinsSoftCap": 8000,
+          "minWorkingHeadroom": 16384,
+          "compactionThreshold": 48000,
+          "minReclaimTokens": 2000,
+          "maskRecencyTurns": 2,
+          "minMaskTargetTokens": 400,
+          "compactionKeepRecentTurns": 1,
+          "coldCacheThresholdTokens": 4000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-3-0zik0zj",
+        "seq": 2,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskStarted",
+        "taskId": "task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-4-0zik0zj",
+        "seq": 3,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "PlanUpdated",
+        "content": "Ship the checkout service.\n- Keep webhooks idempotent.",
+        "reason": "Updated via /cairn plan",
+        "sourceTaskId": "task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-5-0zik0zj",
+        "seq": 4,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "user_turn",
+          "turnId": "oc-t1-m0",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Task 1: design the webhook handler."
+            }
+          ],
+          "timestamp": 1800000000000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-6-0zik0zj",
+        "seq": 5,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "RequestPreparedTelemetry",
+        "requestId": "req-mywpiww0-7-0zik0zj",
+        "modelId": "anthropic/claude-sonnet-5-5",
+        "prefixFingerprint": "f40aa5aa0fb7d37b9ead8ebdc50bdb58835149d2e2694ed723e53c2d4fbaa6a9"
+      },
+      {
+        "eventId": "ev-mywpiww0-9-0zik0zj",
+        "seq": 6,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "PinCreated",
+        "pinId": "pin-mywpiww0-8-0zik0zj",
+        "kind": "verbatim",
+        "content": "Webhooks verify HMAC-SHA256 before parsing.",
+        "placement": "in-place",
+        "provenance": {
+          "sourceTaskId": "task-mywpiww0-1-0zik0zj"
+        },
+        "createdTaskId": "task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-b-0zik0zj",
+        "seq": 7,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "PinCreated",
+        "pinId": "pin-mywpiww0-a-0zik0zj",
+        "kind": "verbatim",
+        "content": "Retry budget is 3 attempts.",
+        "placement": "in-place",
+        "provenance": {
+          "sourceTaskId": "task-mywpiww0-1-0zik0zj"
+        },
+        "createdTaskId": "task-mywpiww0-1-0zik0zj",
+        "actor": "model_autonomous"
+      },
+      {
+        "eventId": "ev-mywpiww0-d-0zik0zj",
+        "seq": 8,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "LessonAdded",
+        "lessonId": "lesson-mywpiww0-c-0zik0zj",
+        "content": "Always verify signatures before parsing JSON.",
+        "tokenCount": 12,
+        "sourceTaskId": "task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-e-0zik0zj",
+        "seq": 9,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "tool_exchange",
+          "turnId": "oc-t2-m1",
+          "assistantPreamble": [
+            {
+              "kind": "text",
+              "text": "Calling read"
+            }
+          ],
+          "toolUses": [
+            {
+              "kind": "tool_use",
+              "toolCallId": "call-1",
+              "name": "read",
+              "input": {
+                "path": "src/webhooks.ts"
+              }
+            }
+          ],
+          "toolResults": [
+            {
+              "kind": "tool_result",
+              "toolCallId": "call-1",
+              "content": "export function handle(req) {\n  return verify(req);\n}"
+            }
+          ],
+          "timestamp": 1800000000000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-f-0zik0zj",
+        "seq": 10,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "turnGroup": {
+          "kind": "assistant_turn",
+          "turnId": "oc-t3-m3",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Webhook design: verify HMAC, then enqueue."
+            }
+          ],
+          "timestamp": 1800000000001
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-g-0zik0zj",
+        "seq": 11,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "RequestPreparedTelemetry",
+        "requestId": "req-mywpiww0-h-0zik0zj",
+        "modelId": "anthropic/claude-sonnet-5-5",
+        "prefixFingerprint": "e5dea0b1c0382762bd572369284bdde32f15e7dbdb9960d9b0d27ec9e17764c3"
+      },
+      {
+        "eventId": "ev-mywpiww0-i-0zik0zj",
+        "seq": 12,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskClosed",
+        "taskId": "task-mywpiww0-1-0zik0zj",
+        "outcome": "completed",
+        "stubId": "stub-mywpiww0-j-0zik0zj",
+        "stubLine": "Task 1: webhook design settled",
+        "archiveRef": "cairn://oc-gold-store/task-mywpiww0-1-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-l-0zik0zj",
+        "seq": 13,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskStarted",
+        "taskId": "task-mywpiww0-k-0zik0zj",
+        "title": "Task 2"
+      },
+      {
+        "eventId": "ev-mywpiww0-m-0zik0zj",
+        "seq": 14,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-k-0zik0zj",
+        "turnGroup": {
+          "kind": "user_turn",
+          "turnId": "oc-t4-m4",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Task 2: try a synchronous retry loop."
+            }
+          ],
+          "timestamp": 1800000000000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-n-0zik0zj",
+        "seq": 15,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-k-0zik0zj",
+        "turnGroup": {
+          "kind": "tool_exchange",
+          "turnId": "oc-t5-m5",
+          "assistantPreamble": [
+            {
+              "kind": "text",
+              "text": "Calling bash"
+            }
+          ],
+          "toolUses": [
+            {
+              "kind": "tool_use",
+              "toolCallId": "call-2",
+              "name": "bash",
+              "input": {
+                "command": "bun test retries"
+              }
+            }
+          ],
+          "toolResults": [
+            {
+              "kind": "tool_result",
+              "toolCallId": "call-2",
+              "content": "1 fail: retry loop blocks the worker"
+            }
+          ],
+          "timestamp": 1800000000001
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-o-0zik0zj",
+        "seq": 16,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "RequestPreparedTelemetry",
+        "requestId": "req-mywpiww0-p-0zik0zj",
+        "modelId": "anthropic/claude-sonnet-5-5",
+        "prefixFingerprint": "5597cc239f37412804a5508df4157923585c4688eb3c9109ff733fda711cf2cb"
+      },
+      {
+        "eventId": "ev-mywpiww0-q-0zik0zj",
+        "seq": 17,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskClosed",
+        "taskId": "task-mywpiww0-k-0zik0zj",
+        "outcome": "abandoned",
+        "stubId": "stub-mywpiww0-r-0zik0zj",
+        "stubLine": "Task 2: synchronous retry loop blocks the worker",
+        "archiveRef": "cairn://oc-gold-store/task-mywpiww0-k-0zik0zj",
+        "actor": "model_autonomous"
+      },
+      {
+        "eventId": "ev-mywpiww0-t-0zik0zj",
+        "seq": 18,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskStarted",
+        "taskId": "task-mywpiww0-s-0zik0zj",
+        "title": "Task 3"
+      },
+      {
+        "eventId": "ev-mywpiww0-u-0zik0zj",
+        "seq": 19,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TurnRecorded",
+        "taskId": "task-mywpiww0-s-0zik0zj",
+        "turnGroup": {
+          "kind": "user_turn",
+          "turnId": "oc-t6-m7",
+          "content": [
+            {
+              "kind": "text",
+              "text": "Task 3: implement exponential backoff."
+            }
+          ],
+          "timestamp": 1800000000000
+        }
+      },
+      {
+        "eventId": "ev-mywpiww0-v-0zik0zj",
+        "seq": 20,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "RequestPreparedTelemetry",
+        "requestId": "req-mywpiww0-w-0zik0zj",
+        "modelId": "anthropic/claude-sonnet-5-5",
+        "prefixFingerprint": "a0a21ddfc2f3b4554f12adc4db115887724cb52e38a0b364b11e043382fa55fc"
+      },
+      {
+        "eventId": "ev-mywpiww0-x-0zik0zj",
+        "seq": 21,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "PolicyUpdated",
+        "approvalMode": "provisional"
+      },
+      {
+        "eventId": "ev-mywpiww0-z-0zik0zj",
+        "seq": 22,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "ProposalCreated",
+        "proposalId": "prop-mywpiww0-y-0zik0zj",
+        "payload": {
+          "kind": "pin",
+          "pinKind": "distilled",
+          "content": "Use exponential backoff."
+        },
+        "provenance": {
+          "sourceTaskId": "task-mywpiww0-s-0zik0zj"
+        },
+        "createdTaskId": "task-mywpiww0-s-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-10-0zik0zj",
+        "seq": 23,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "SpanRestored",
+        "restoreId": "restore-mywpiww0-11-0zik0zj",
+        "taskId": "task-mywpiww0-s-0zik0zj",
+        "archiveRef": "cairn://oc-gold-store/task-mywpiww0-1-0zik0zj",
+        "sourceTaskId": "task-mywpiww0-1-0zik0zj",
+        "turnIds": [
+          "oc-t1-m0",
+          "oc-t2-m1",
+          "oc-t3-m3"
+        ],
+        "content": "Task 1: design the webhook handler.\n---\nCalling read\ntool_use:read:call-1:{\"path\":\"src/webhooks.ts\"}\ntool_result:call-1:export function handle(req) {\n  return verify(req);\n}\n---\nWebhook design: verify HMAC, then enqueue."
+      },
+      {
+        "eventId": "ev-mywpiww0-13-0zik0zj",
+        "seq": 24,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "PinCreated",
+        "pinId": "pin-mywpiww0-12-0zik0zj",
+        "kind": "verbatim",
+        "content": "Backoff caps at 30 seconds.",
+        "placement": "in-place",
+        "provenance": {
+          "sourceTaskId": "task-mywpiww0-s-0zik0zj"
+        },
+        "createdTaskId": "task-mywpiww0-s-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-15-0zik0zj",
+        "seq": 25,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "PinCreated",
+        "pinId": "pin-mywpiww0-14-0zik0zj",
+        "kind": "distilled",
+        "content": "Jitter is +/- 20 percent.",
+        "placement": "in-place",
+        "provenance": {
+          "sourceTaskId": "task-mywpiww0-s-0zik0zj"
+        },
+        "createdTaskId": "task-mywpiww0-s-0zik0zj",
+        "actor": "model_autonomous"
+      },
+      {
+        "eventId": "ev-mywpiww0-16-0zik0zj",
+        "seq": 26,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "RequestPreparedTelemetry",
+        "requestId": "req-mywpiww0-17-0zik0zj",
+        "modelId": "anthropic/claude-sonnet-5-5",
+        "prefixFingerprint": "a0a21ddfc2f3b4554f12adc4db115887724cb52e38a0b364b11e043382fa55fc"
+      },
+      {
+        "eventId": "ev-mywpiww0-18-0zik0zj",
+        "seq": 27,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskClosed",
+        "taskId": "task-mywpiww0-s-0zik0zj",
+        "outcome": "completed",
+        "stubId": "stub-mywpiww0-19-0zik0zj",
+        "stubLine": "Task 3 done",
+        "archiveRef": "cairn://oc-gold-store/task-mywpiww0-s-0zik0zj"
+      },
+      {
+        "eventId": "ev-mywpiww0-1b-0zik0zj",
+        "seq": 28,
+        "timestamp": 1800000000000,
+        "schemaVersion": 1,
+        "type": "TaskStarted",
+        "taskId": "task-mywpiww0-1a-0zik0zj",
+        "title": "Task 4"
+      }
+    ]
+  }
+}
