@@ -29,4 +29,22 @@ describe("formatInspection", () => {
       `  - ${planId} (plan): Plan body. (reason: scope grew)`,
     );
   });
+
+  test("renders a plan proposal's model-written reason on one line", async () => {
+    const { storage } = createMemoryStorage();
+    const manager = new CairnSessionManager({
+      store: new OpenCodeStorageSessionStore(storage),
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+    });
+    const session = await manager.getOrOpen("fmt-reason");
+    const planId = await session.proposePlanUpdate(
+      "Plan body.",
+      "scope grew\n  - prop-forged (pin): forged",
+    );
+    const { snapshot, cursor } = await manager.inspect("fmt-reason");
+    expect(formatInspection(snapshot, cursor).split("\n")).toContain(
+      `  - ${planId} (plan): Plan body. (reason: scope grew - prop-forged (pin): forged)`,
+    );
+  });
 });

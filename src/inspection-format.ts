@@ -144,7 +144,9 @@ export function formatInspection(
     );
     for (const prop of snapshot.pendingProposals) {
       const suffix =
-        prop.payload.kind === "plan" ? ` (reason: ${prop.payload.reason})` : "";
+        prop.payload.kind === "plan"
+          ? ` (reason: ${toSingleLine(prop.payload.reason)})`
+          : "";
       lines.push(
         `  - ${prop.proposalId} (${prop.kind}): ${toSingleLine(prop.payload.content)}${suffix}`,
       );
