@@ -67,7 +67,8 @@ async function handleContextEvent(
   try {
     // Read-only ancestor lookup runs BEFORE acquiring event.sessionID's lock so
     // even cyclic parentID metadata can never AB-BA deadlock across session locks.
-    const inherited = await manager.getInheritedParentSnapshot(event.sessionID);
+    // The child's per-task snapshot of its parent's Zones 2–3 (never the live parent state).
+    const inherited = await manager.getChildInheritedContext(event.sessionID);
     await manager.runExclusive(event.sessionID, async () => {
       const effectiveMode = await manager.getEffectiveControllerMode(
         event.sessionID,
