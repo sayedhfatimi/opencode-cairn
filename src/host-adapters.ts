@@ -1,6 +1,6 @@
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { SessionRequestMessage } from "@opencode/plugin/promise/session";
-import { isValidContextWindow } from "./config.js";
+import { isValidContextWindow, isValidSummarizerModel } from "./config.js";
 import type { TextGenerator } from "./provider-bridge.js";
 import type {
   HostTranscriptFetcher,
@@ -17,7 +17,8 @@ export function createOpenCodeTextGenerator(
   ctx: Context,
   options: CairnPluginOptions,
 ): TextGenerator | undefined {
-  if (options.summarizerModel === undefined) {
+  // Options normally arrive parsed; checked again so a malformed ref never reaches OpenCode.
+  if (!isValidSummarizerModel(options.summarizerModel)) {
     return undefined;
   }
   const model = options.summarizerModel;

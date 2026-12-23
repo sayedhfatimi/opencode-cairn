@@ -83,6 +83,30 @@ export function resolveDefaultCacheTTLMs(options: CairnPluginOptions): number {
 }
 
 /**
+ * The `summarizerModel` rule shared by every entry path (ctx.options, a programmatic
+ * override, options handed straight to the session manager): a plain object whose
+ * `providerID` and `id` are non-empty strings. Extra keys are allowed and kept.
+ */
+export function isValidSummarizerModel(
+  value: unknown,
+): value is NonNullable<CairnPluginOptions["summarizerModel"]> {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return false;
+  }
+  const { providerID, id } = value as Record<string, unknown>;
+  return (
+    typeof providerID === "string" &&
+    providerID.length > 0 &&
+    typeof id === "string" &&
+    id.length > 0
+  );
+}
+
+/**
  * Plugin options from OpenCode's raw `ctx.options`, with programmatic overrides on top.
  * Both layers go through `parsePluginOptions`, so an invalid override value is dropped and
  * the `opencode.jsonc` value (else the default) applies; a nullish override adds nothing.
@@ -127,7 +151,8 @@ const BOOLEAN_KEYS: ReadonlyArray<keyof CairnPluginOptions> = [
 /**
  * Plugin options with every invalid or `undefined` value dropped so the next layer (else
  * the default) applies: mode keys must be a known value, `autoMask` and `setCacheAffinity` booleans,
- * `defaultContextWindow` and `defaultCacheTTLMs` a finite number `> 0`. `budget` is kept
+ * `defaultContextWindow` and `defaultCacheTTLMs` a finite number `> 0`, `summarizerModel` a
+ * `{ providerID, id }` model ref (`isValidSummarizerModel`). `budget` is kept
  * as given: `resolvePluginOptions` merges it field by field and the session manager runs
  * it through core `sanitizeBudgetPatch`. Used for `ctx.options`, programmatic overrides
  * and options handed straight to the session manager; a nullish or non-object value
@@ -160,6 +185,12 @@ export function parsePluginOptions(raw: unknown): CairnPluginOptions {
     !isValidContextWindow(obj.defaultContextWindow)
   ) {
     delete sanitized.defaultContextWindow;
+  }
+  if (
+    obj.summarizerModel !== undefined &&
+    !isValidSummarizerModel(obj.summarizerModel)
+  ) {
+    delete sanitized.summarizerModel;
   }
   return dropInvalidCacheTTL(sanitized as CairnPluginOptions);
 }
