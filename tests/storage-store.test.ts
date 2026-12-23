@@ -402,6 +402,19 @@ describe("segmented event stream (R4-07)", () => {
     expect(seqsOf(await restarted.loadEvents(SEG_SID))).toEqual([1]);
   });
 
+  test("the storedEvents test helper reads the layout and notices a lost segment", async () => {
+    const { storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 70);
+    expect(seqsOf(storedEvents<CanonicalEvent>(map, "seg-sess") ?? [])).toEqual(
+      range(1, 70),
+    );
+    map.delete(seg(0));
+    expect(() => storedEvents(map, "seg-sess")).toThrow(
+      "cairn:stream-seg:seg-sess:0",
+    );
+  });
+
   test("(j) concurrent appends, loads and a clear on one session serialize", async () => {
     const { storage, map } = createRecordingStorage({ yieldEachCall: true });
     const store = new OpenCodeStorageSessionStore(storage);
