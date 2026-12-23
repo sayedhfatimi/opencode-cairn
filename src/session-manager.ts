@@ -34,7 +34,6 @@ import {
   parsePluginOptions,
   resolveDefaultCacheTTLMs,
   resolveDefaultContextWindow,
-  SNAPSHOT_INTERVAL_EVENTS,
 } from "./config.js";
 import {
   collectEraTurns,
@@ -660,6 +659,9 @@ export class CairnSessionManager {
     const cairnId = toCairnSessionId(sessionID);
     const { provider, fromCatalog } = await this.buildProvider(modelId);
     const exists = await this.store.exists(cairnId);
+    // No `snapshotIntervalEvents`: automatic snapshots are off (R4-07). A full-state
+    // snapshot is about as large as the stream, so writing one every N events made storage
+    // quadratic; resume replays the segmented log, and an existing snapshot is still used.
     const session = exists
       ? await ContextSession.resume({
           sessionId: cairnId,
@@ -667,7 +669,6 @@ export class CairnSessionManager {
           provider,
           summarizer: this.summarizer,
           clock: this.clock,
-          snapshotIntervalEvents: SNAPSHOT_INTERVAL_EVENTS,
         })
       : await ContextSession.open({
           sessionId: cairnId,
@@ -682,7 +683,6 @@ export class CairnSessionManager {
             this.pluginOptions.controllerMode ?? DEFAULT_CONTROLLER_MODE,
           coldCacheMode:
             this.pluginOptions.coldCacheMode ?? DEFAULT_COLD_CACHE_MODE,
-          snapshotIntervalEvents: SNAPSHOT_INTERVAL_EVENTS,
         });
 
     this.providerBuilds.set(session, {

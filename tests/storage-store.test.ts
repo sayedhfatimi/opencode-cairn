@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { SessionRequestMessage } from "@opencode/plugin/promise/session";
 import {
   asEventId,
   asSessionId,
@@ -9,11 +10,19 @@ import {
   ConcurrencyConflictError,
   DEFAULT_BUDGET_CONFIG,
 } from "@sayedhfatimi/cairn/core";
+import { createCairnPlugin } from "../src/plugin.js";
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
 import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
 import type { StorageLike } from "../src/types.js";
-import { createMemoryStorage } from "./helpers.js";
+import {
+  assistantToolCallMsg,
+  createFakeHost,
+  createMemoryStorage,
+  storedEvents,
+  toolResultMsg,
+  userMsg,
+} from "./helpers.js";
 
 describe("OpenCodeStorageSessionStore", () => {
   test("appends, loads, enforces optimistic concurrency, and persists cursors", async () => {
@@ -580,5 +589,56 @@ describe("legacy v0.10 stream migration (R4-07)", () => {
     const v010Accepts =
       head.schemaVersion === CAIRN_SCHEMA_VERSION && Array.isArray(head.events);
     expect(v010Accepts).toBe(false);
+  });
+});
+
+describe("automatic snapshots are off (R4-07, owner question 6a)", () => {
+  test("a 60-event session writes no snapshot key", async () => {
+    const host = createFakeHost();
+    const plugin = createCairnPlugin();
+    const cleanup = await plugin.setup(host.ctx);
+    const sid = "no-snap";
+    await host.runCommand(sid, "plan Many events.");
+    const messages: SessionRequestMessage[] = [userMsg("Start.")];
+    for (let step = 1; step <= 30; step += 1) {
+      messages.push(
+        assistantToolCallMsg(`c${step}`, "read", { path: `f${step}` }),
+        toolResultMsg(`c${step}`, "read", `output ${step}`),
+      );
+      await host.runContext(host.makeContextEvent(sid, messages.slice()));
+    }
+    if (typeof cleanup === "function") {
+      await cleanup();
+    }
+    expect((storedEvents(host.storage, sid) ?? []).length).toBeGreaterThan(60);
+    expect(
+      [...host.storage.keys()].filter((k) => k.startsWith("cairn:snapshot:")),
+    ).toEqual([]);
+  });
+
+  test("a session carrying a v0.10 snapshot still resumes from it", async () => {
+    const sid = "oc-gold-store";
+    const { storage, map } = createMemoryStorage();
+    for (const [key, value] of Object.entries(legacyFixture())) {
+      map.set(key, structuredClone(value));
+    }
+    const snapshotSeq = (map.get(`cairn:snapshot:${sid}`) as { seq: number })
+      .seq;
+    const store = new OpenCodeStorageSessionStore(storage);
+    const loads: (number | undefined)[] = [];
+    const loadEvents = store.loadEvents.bind(store);
+    store.loadEvents = async (sessionId, options) => {
+      loads.push(options?.afterSeq);
+      return loadEvents(sessionId, options);
+    };
+    const manager = new CairnSessionManager({
+      store,
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+    });
+    await manager.getOrOpen(sid);
+    manager.dispose();
+    expect(loads).toEqual([snapshotSeq - 1]);
+    expect(map.has(`cairn:snapshot:${sid}`)).toBe(true);
   });
 });
