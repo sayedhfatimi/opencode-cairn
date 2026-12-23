@@ -787,6 +787,13 @@ describe("plugin config validation", () => {
       }
     });
 
+    test("the exported type accepts an optional variant (type-checked by tsc)", () => {
+      const typed: CairnPluginOptions = {
+        summarizerModel: { ...VALID, variant: "fast" },
+      };
+      expect(parsePluginOptions(typed)).toEqual(typed);
+    });
+
     test("createOpenCodeTextGenerator builds no generator for a malformed value that skipped parsing", () => {
       const ctx = {} as unknown as Context;
       for (const value of INVALID_MODELS) {
