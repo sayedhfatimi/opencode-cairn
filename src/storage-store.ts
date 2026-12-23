@@ -18,15 +18,57 @@ import {
   type StorageLike,
 } from "./types.js";
 
-interface StoredEventStream {
+/** A v0.10 (and earlier) stream: every event in one value at `cairn:stream:<sid>`. */
+interface LegacyEventStream {
   readonly schemaVersion: number;
   readonly sessionId: string;
   readonly events: CanonicalEvent[];
 }
 
+/**
+ * The stream head at `cairn:stream:<sid>` (layout 2). It is the commit point: an event is
+ * in the log iff its seq is at most `lastSeq`. It has no `events` field, so releases up to
+ * 0.10.0 reject it as corrupt and fail open instead of reading a partial log.
+ */
+interface StoredStreamHead {
+  readonly schemaVersion: number;
+  readonly sessionId: string;
+  readonly streamLayout: typeof STREAM_LAYOUT;
+  readonly lastSeq: number;
+  readonly segmentCount: number;
+}
+
+/** One capped segment at `cairn:stream-seg:<sid>:<n>`: events in seq order. */
+interface StoredStreamSegment {
+  readonly schemaVersion: number;
+  readonly sessionId: string;
+  readonly events: CanonicalEvent[];
+}
+
+/** Layout version of the head, separate from the event schema (`CAIRN_SCHEMA_VERSION`). */
+const STREAM_LAYOUT = 2;
+
+/** A segment that holds this many events, or this many UTF-8 JSON bytes, is full. */
+const SEGMENT_MAX_EVENTS = 64;
+const SEGMENT_MAX_BYTES = 128 * 1024;
+
 const STREAM_KEY_PREFIX = "cairn:stream:";
+/**
+ * Segment keys: `<n>` is all digits after the last `:`, so the key stays unambiguous even
+ * though a SessionId may contain `:` (and never equals another session's stream key).
+ */
+const SEGMENT_KEY_PREFIX = "cairn:stream-seg:";
 const SNAPSHOT_KEY_PREFIX = "cairn:snapshot:";
 const CURSOR_KEY_PREFIX = "cairn:cursor:";
+
+/** A non-null object with an `events` array: a legacy single-value stream. */
+function isLegacyEventStream(value: unknown): value is LegacyEventStream {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Array.isArray((value as { readonly events?: unknown }).events)
+  );
+}
 
 export class OpenCodeStorageSessionStore implements SessionStore {
   private readonly storage: StorageLike;
@@ -62,7 +104,7 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     if (raw === undefined || raw === null) {
       return [];
     }
-    const stream = raw as Partial<StoredEventStream>;
+    const stream = raw as Partial<LegacyEventStream>;
     if (
       stream.schemaVersion !== CAIRN_SCHEMA_VERSION ||
       !Array.isArray(stream.events)
@@ -115,7 +157,7 @@ export class OpenCodeStorageSessionStore implements SessionStore {
       if (events.length === 0) {
         return;
       }
-      const next: StoredEventStream = {
+      const next: LegacyEventStream = {
         schemaVersion: CAIRN_SCHEMA_VERSION,
         sessionId,
         events: [...existing, ...events],
