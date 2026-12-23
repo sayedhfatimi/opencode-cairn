@@ -8,8 +8,9 @@ import {
   PROVISIONAL_MARKER,
   type RequestProjection,
   type SessionInspection,
+  toSingleLine,
 } from "@sayedhfatimi/cairn/core";
-import { modelTag, ZONE_MODEL_TAG } from "./authority.js";
+import { isModelAuthored, modelTag, ZONE_MODEL_TAG } from "./authority.js";
 import { prependTextPart, syntheticUserMessage } from "./opencode-messages.js";
 import { CAIRN_SYSTEM_METADATA_KEY, type CairnPluginOptions } from "./types.js";
 
@@ -35,8 +36,19 @@ interface Zone3StubLike {
   readonly archiveRefs: readonly string[];
 }
 
+/**
+ * Pin content as rendered (core's rule): model-authored content on one line, so a newline
+ * in it cannot forge another line such as a human pin; human content as written.
+ */
+export function renderedPinContent(
+  content: string,
+  authority: EpistemicAuthority | undefined,
+): string {
+  return isModelAuthored(authority) ? toSingleLine(content) : content;
+}
+
 function pinLine(pin: Zone3PinLike): string {
-  return `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${modelTag(pin.authority, ZONE_MODEL_TAG)}) ${pin.content}`;
+  return `- [${pin.pinId}] (${pin.kind}, ${pin.epistemicStatus}${modelTag(pin.authority, ZONE_MODEL_TAG)}) ${renderedPinContent(pin.content, pin.authority)}`;
 }
 
 function lessonLine(lesson: Zone3LessonLike): string {
@@ -44,7 +56,7 @@ function lessonLine(lesson: Zone3LessonLike): string {
 }
 
 function stubLine(stub: Zone3StubLike): string {
-  return `- [${stub.outcome}${modelTag(stub.authority, ZONE_MODEL_TAG)}] ${stub.summaryLine} (ref: ${stub.archiveRefs.join(", ")})`;
+  return `- [${stub.outcome}${modelTag(stub.authority, ZONE_MODEL_TAG)}] ${toSingleLine(stub.summaryLine)} (ref: ${stub.archiveRefs.join(", ")})`;
 }
 
 /** Zone 2 and Zone 3 `event.system` parts; empty sections (and an empty Zone 3) are omitted. */
@@ -172,7 +184,7 @@ function inPlacePinLine(
   authority: EpistemicAuthority | undefined,
   content: string,
 ): string {
-  return `[ACTIVE PIN (in-place, ${pinId}, ${pinKind}${modelTag(authority, ZONE_MODEL_TAG)})]: ${content}`;
+  return `[ACTIVE PIN (in-place, ${pinId}, ${pinKind}${modelTag(authority, ZONE_MODEL_TAG)})]: ${renderedPinContent(content, authority)}`;
 }
 
 /**
@@ -210,7 +222,7 @@ export function buildZone4Envelope(
         lines.push(`[RESTORED ARCHIVE ${entry.archiveRef}]:`, entry.content);
       } else if (entry.kind === "provisional_proposal") {
         lines.push(
-          `${entry.marker} (${entry.proposalId}, ${entry.proposalKind}): ${entry.content}`,
+          `${entry.marker} (${entry.proposalId}, ${entry.proposalKind}): ${toSingleLine(entry.content)}`,
         );
       }
     }
@@ -244,7 +256,7 @@ export function buildZone4Envelope(
       for (const prop of state.proposals.values()) {
         if (prop.status === "proposed") {
           lines.push(
-            `${PROVISIONAL_MARKER} (${prop.proposalId}, ${prop.kind}): ${prop.payload.content}`,
+            `${PROVISIONAL_MARKER} (${prop.proposalId}, ${prop.kind}): ${toSingleLine(prop.payload.content)}`,
           );
         }
       }
