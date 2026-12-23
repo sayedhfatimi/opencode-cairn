@@ -774,26 +774,39 @@ export class CairnSessionManager {
   }
 
   /**
-   * Withdraws the closing task's turns that start at or after `nextStart` (where the next
-   * task starts in `observed`): a model close keeps the prompt that led to it for the next
-   * task, whose next hook records it there once. Best effort: a failure is logged and the
+   * A model close keeps the prompt that led to it (the observed messages from `nextStart`)
+   * for the next task: withdraws the closing task's last recorded turns that hold them (by
+   * content, in order), so the next hook records them once, in the next task. A human
+   * close keeps nothing and withdraws nothing. Best effort: a failure is logged and the
    * close goes ahead (the prompt is then archived twice).
    */
   private async withdrawTurnsKeptForNextTask(
     session: ContextSession<RequestProjection>,
-    cursor: OpenCodeSessionCursor,
     turnSeqFloor: number,
+    observed: readonly SessionRequestMessage[],
     nextStart: number,
   ): Promise<void> {
+    const keptCandidates = convertOpenCodeMessagesToCandidates(
+      observed,
+      0,
+    ).candidates.filter((c) => c.msgIndex >= nextStart);
+    if (keptCandidates.length === 0) {
+      return;
+    }
     const activeTaskId = session.state.activeTaskId;
-    const kept = collectEraTurns(session.state, turnSeqFloor)
-      .filter(
-        (t) =>
-          t.taskId === activeTaskId &&
-          t.msgIndex !== undefined &&
-          t.msgIndex >= nextStart,
-      )
-      .map((t) => t.turnId);
+    const activeTurns = collectEraTurns(session.state, turnSeqFloor).filter(
+      (t) => t.taskId === activeTaskId && t.msgIndex !== undefined,
+    );
+    // The kept messages are the last observed ones, recorded last.
+    const offset = activeTurns.length - keptCandidates.length;
+    const kept =
+      offset >= 0 &&
+      keptCandidates.every((c, i) => {
+        const turn = activeTurns[offset + i];
+        return turn !== undefined && sameContent(turn.turnGroup, c.turnGroup);
+      })
+        ? activeTurns.slice(offset).map((t) => t.turnId)
+        : [];
     if (kept.length === 0) {
       return;
     }
@@ -801,7 +814,7 @@ export class CairnSessionManager {
       await session.withdrawTurns(kept);
     } catch (err) {
       console.warn(
-        `[opencode-cairn] close could not withdraw ${kept.length} turn(s) kept for the next task (cursor boundary ${cursor.activeTaskStartIndex}); they stay in the closed task's archive too: ${
+        `[opencode-cairn] close could not withdraw ${kept.length} turn(s) kept for the next task; they stay in the closed task's archive too: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -984,13 +997,14 @@ export class CairnSessionManager {
       isAutonomous && observed !== undefined && observed.length > 0
         ? snapToAtomicBoundary(observed, synced.syncEndIndex)
         : knownCount;
-    const turnSeqFloor = synced.turnSeqFloor ?? cursor.turnSeqFloor ?? 0;
-    await this.withdrawTurnsKeptForNextTask(
-      session,
-      cursor,
-      turnSeqFloor,
-      nextStart,
-    );
+    if (isAutonomous && observed !== undefined && observed.length > 0) {
+      await this.withdrawTurnsKeptForNextTask(
+        session,
+        synced.turnSeqFloor ?? cursor.turnSeqFloor ?? 0,
+        observed,
+        nextStart,
+      );
+    }
 
     // Captured before closing: core's own ArchiveRef names the task active at close.
     const closedTaskId = session.state.activeTaskId;

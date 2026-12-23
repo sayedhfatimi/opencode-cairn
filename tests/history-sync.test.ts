@@ -575,11 +575,18 @@ describe("converter version", () => {
       nowMs: 3_000,
       converterVersion: 2,
     });
-    // Same version now: reconciled as usual (Q1 differs at 0: a new era, nothing withdrawn).
+    // Same version now: the adopted log stays adopted (an era cut at the adoption), so
+    // nothing is withdrawn and nothing recorded twice.
     expect(next.cursor.converterVersion).toBe(2);
     expect(
       [...session.state.turns.values()].some((t) => t.withdrawn === true),
     ).toBe(false);
+    const texts = [...session.state.turns.values()].map((t) =>
+      t.turnGroup.kind === "tool_exchange"
+        ? ""
+        : t.turnGroup.content.map((b) => b.text).join("\n"),
+    );
+    expect(texts).toEqual(["Q1", "A1", "Q2", "A2"]);
   });
 
   test("the cursor keeps converterVersion and compactionPending through storage", async () => {
@@ -918,5 +925,238 @@ describe("OpenCode leftovers from the opencode-cairn#6 review", () => {
     for (const text of ["Q1", "A1", "Q2", "A2"]) {
       expect(countOf(texts, text)).toBe(1);
     }
+  });
+});
+
+describe("history sync review round 2", () => {
+  /** OpenCode restarts; a human closes before any hook (the stored transcript is archived). */
+  async function restartThenClose(stored: readonly unknown[], sid: string) {
+    const host = createFakeHost({ sessionContext: async () => stored });
+    const first = createCairnPlugin({ clock: new ManualClock(1_000) });
+    const disposeFirst = await first.setup(host.ctx);
+    await host.runCommand(sid, "plan Keep history straight.");
+    await disposeFirst?.();
+    const second = createCairnPlugin({ clock: new ManualClock(2_000) });
+    const dispose = await second.setup(host.ctx);
+    disposers.push(async () => {
+      await dispose?.();
+    });
+    const out = await host.runCommand(sid, "close task 1 done");
+    expect(out).toContain("ref:");
+    return host;
+  }
+
+  const MARKER = {
+    role: "system",
+    content: [{ type: "effort", value: "high" }],
+  } as unknown as SessionRequestMessage;
+
+  for (const withMarker of [true, false]) {
+    test(`a transcript-archived multi-step reply split by the hook is not a revert across a close (${withMarker ? "with" : "without"} a control marker)`, async () => {
+      // OpenCode stores the multi-step reply as ONE assistant message.
+      const stored = [
+        { type: "user", text: "Q1" },
+        {
+          type: "assistant",
+          content: [
+            { type: "text", text: "PRE" },
+            {
+              type: "tool",
+              id: "c1",
+              name: "read",
+              state: {
+                status: "completed",
+                input: { path: "a.ts" },
+                content: [{ type: "text", text: "FILE" }],
+              },
+            },
+            { type: "text", text: "FINAL" },
+          ],
+        },
+      ];
+      const sid = `artefact-${withMarker}`;
+      const host = await restartThenClose(stored, sid);
+      // The hook's list splits it into call, result and final reply.
+      const closedPart = [
+        ...(withMarker ? [MARKER] : []),
+        userMsg("Q1"),
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "PRE" },
+            {
+              type: "tool-call",
+              id: "c1",
+              name: "read",
+              input: { path: "a.ts" },
+            },
+          ],
+        } as unknown as SessionRequestMessage,
+        toolResultMsg("c1", "read", "FILE"),
+        assistantMsg("FINAL"),
+      ];
+      let list = [...closedPart, userMsg("Q2")];
+      const counts: number[] = [];
+      for (let hook = 0; hook < 4; hook += 1) {
+        const event = host.makeContextEvent(sid, list.slice());
+        await host.runContext(event);
+        const sent = JSON.stringify(event.messages);
+        expect(sent).not.toContain("FINAL");
+        expect(sent).toContain("Q2");
+        counts.push(recordedTexts(host, sid).length);
+        list = [...list, assistantMsg(`A${hook}`), userMsg(`N${hook}`)];
+      }
+      expect(withdrawnIds(host, sid)).toHaveLength(0);
+      // 2 transcript turns, then Q2, then 2 new turns per hook.
+      expect(counts).toEqual([3, 5, 7, 9]);
+      expect(countOf(recordedTexts(host, sid), "FINAL")).toBe(0);
+    });
+  }
+
+  test("a revert across a close, then a close: the next task does not record the reverted-to turns again", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "revert-across-then-close";
+    await host.runCommand(sid, "plan Keep history straight.");
+    const task1 = [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q1B"),
+      assistantMsg("A1B"),
+    ];
+    await context(sid, task1);
+    await close(sid, "task 1 done");
+    await context(sid, [...task1, userMsg("Q2"), assistantMsg("A2")]);
+    const reverted = [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q1C"),
+      assistantMsg("A1C"),
+    ];
+    await context(sid, reverted);
+    const ref2 = await close(sid, "task 2 done");
+    const sent = await context(sid, [...reverted, userMsg("Q3")]);
+    expect(sent).not.toContain("Q1C");
+    expect(sent).toContain("Q3");
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q1C", "A1C", "Q3"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+    expect(await restore(sid, ref2)).toContain("A1C");
+  });
+
+  test("a human close withdraws nothing, even an adopted post-compaction turn with an old-era index", async () => {
+    const { host, context, close, restore, compact } = await setup();
+    const sid = "human-close-adopted";
+    await host.runCommand(sid, "plan Survive compaction.");
+    await context(sid, [
+      userMsg("Q0"),
+      assistantMsg("A0"),
+      userMsg("Q1"),
+      assistantMsg("A1"),
+    ]);
+    // Q2 is recorded by the pre-compaction sync (index 4) and survives the compaction.
+    await compact(sid, [
+      userMsg("Q0"),
+      assistantMsg("A0"),
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q2"),
+    ]);
+    const compacted = [userMsg("Q2"), userMsg("<conversation-checkpoint>S")];
+    await context(sid, compacted);
+    const ref = await close(sid, "done");
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+    expect(await restore(sid, ref)).toContain("Q2");
+  });
+
+  test("drift: an earlier plugin tagging the latest user message on every request is not a revert", async () => {
+    const { host, context, close } = await setup();
+    const sid = "drift-tagging";
+    await host.runCommand(sid, "plan Coexist with other plugins.");
+    await context(sid, [userMsg("Q0"), assistantMsg("A0")]);
+    await close(sid, "task 1 done");
+    const tag = (text: string) => userMsg(`${text} [tagged]`);
+    // Each prompt runs a tool loop (one request per step); the latest prompt is tagged.
+    const history: SessionRequestMessage[] = [
+      userMsg("Q0"),
+      assistantMsg("A0"),
+    ];
+    for (let i = 1; i <= 3; i += 1) {
+      const exchange = [
+        assistantToolCallMsg(`c${i}`, "read", { path: `f${i}` }),
+        toolResultMsg(`c${i}`, "read", `F${i}`),
+      ];
+      const sent1 = await context(sid, [...history, tag(`Q${i}`)]);
+      expect(sent1).not.toContain('"A0"');
+      await context(sid, [...history, tag(`Q${i}`), ...exchange]);
+      history.push(userMsg(`Q${i}`), ...exchange, assistantMsg(`A${i}`));
+    }
+    await context(sid, [...history, tag("Q4")]);
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+    const texts = recordedTexts(host, sid);
+    for (const i of [1, 2, 3, 4]) {
+      expect(countOf(texts, `Q${i} [tagged]`)).toBe(1);
+      expect(countOf(texts, `Q${i}`)).toBe(0);
+    }
+    expect(countOf(texts, "Q0")).toBe(1);
+  });
+
+  test("drift: old tool outputs cleared in place (closed and active tasks) are not a revert or a new era", async () => {
+    const { host, context } = await setup();
+    const sid = "drift-cleared-outputs";
+    await host.runCommand(sid, "plan Coexist with output pruning.");
+    // Task 1 ends with its tool exchange, so the clear is seen inside the closed task.
+    const task1 = [
+      userMsg("Q1"),
+      assistantToolCallMsg("c1", "read", { path: "a.ts" }),
+      toolResultMsg("c1", "read", "BIG OUTPUT 1"),
+    ];
+    await context(sid, task1);
+    await host.runCommand(sid, "close task 1 done");
+    const task2 = [
+      userMsg("Q2"),
+      assistantToolCallMsg("c2", "read", { path: "b.ts" }),
+      toolResultMsg("c2", "read", "BIG OUTPUT 2"),
+      assistantMsg("A2"),
+    ];
+    await context(sid, [...task1, ...task2]);
+    const cleared = (msgs: SessionRequestMessage[], id: string) =>
+      msgs.map((m) =>
+        m.role === "tool"
+          ? toolResultMsg(id, "read", "[Old tool result content cleared]")
+          : m,
+      );
+    const sent = await context(sid, [
+      ...cleared(task1, "c1"),
+      ...cleared(task2, "c2"),
+      userMsg("Q3"),
+    ]);
+    expect(sent).not.toContain('"Q1"');
+    expect(sent).toContain("Q3");
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+    expect(cursorOf(host, sid).turnSeqFloor ?? 0).toBe(0);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q1", "Q2", "A2", "Q3"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("a lost close-cursor write with no close-final reply keeps the unseen reply out of the next task", async () => {
+    quietWarnings();
+    const { host, context } = await setup();
+    const sid = "lost-close-write-no-final";
+    await host.runCommand(sid, "plan Keep history straight.");
+    await context(sid, [userMsg("Q1")]);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    await host.runCommand(sid, "close task 1 done");
+    failing.on = false;
+    const sent = await context(sid, [
+      userMsg("Q1"),
+      assistantMsg("A1-UNSEEN"),
+      userMsg("Q2"),
+    ]);
+    expect(sent).not.toContain("A1-UNSEEN");
+    expect(countOf(recordedTexts(host, sid), "A1-UNSEEN")).toBe(0);
   });
 });
