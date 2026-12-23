@@ -387,26 +387,30 @@ export async function syncHostHistory(
    * A new era: the floor is raised and the whole list recorded into the active task, so
    * each era has one index space. With a compaction pending, the old era's last turns that
    * the pre-compaction sync recorded and OpenCode kept (at the list's start or after a
-   * leading checkpoint) have their old copies withdrawn, so each is archived once.
+   * leading checkpoint) have their old copies withdrawn, so each is archived once; old
+   * copies a close already archived stay, and leading ones are not recorded again.
    */
   const newEra = async (
     oldEra: readonly EraTurn[],
   ): Promise<SyncHostHistoryResult> => {
     const floor = nextTurnSeq;
+    let from = 0;
     if (compactionPending) {
       const tail = preCompactionTail(oldEra, cursor);
-      const survived =
-        survivingCount(tail, candidates, 0) ||
-        survivingCount(tail, candidates, 1);
-      const kept = tail
-        .slice(tail.length - survived)
+      const leading = survivingCount(tail, candidates, 0);
+      const survived = leading || survivingCount(tail, candidates, 1);
+      const old = tail.slice(tail.length - survived);
+      const kept = old
         .filter((t) => t.taskId === state.activeTaskId)
         .map((t) => t.turnId);
       if (kept.length > 0) {
         await session.withdrawTurns(kept);
+      } else if (leading > 0) {
+        // Old copies in a closed task stay its own: the new era starts after them.
+        from = leading;
       }
     }
-    await recordFrom(0);
+    await recordFrom(from);
     return result(0, { eraChanged: true, turnSeqFloor: floor });
   };
 
@@ -558,13 +562,19 @@ export async function syncHostHistory(
     // then withdrawn and the compacted list recorded: the archive keeps it once.)
     const lonePrompt =
       active.length === 1 && first.turnGroup.kind === "user_turn";
+    // Turns of this era recorded before the active task's first one (behind an era cut,
+    // e.g. a converter adoption, there are none: a retype there is still a revert).
+    const recordedBefore = era.filter(
+      (t) => t.msgIndex !== undefined && t.msgIndex < (first.msgIndex ?? 0),
+    );
     const freshBefore =
       local === 0 &&
+      (at === 0 || recordedBefore.length > 0) &&
       candidates
         .slice(0, at)
         .every(
           (c) =>
-            !era.some((t) =>
+            !recordedBefore.some((t) =>
               turnGroupsEquivalent(
                 t.turnGroup,
                 c.turnGroup,
