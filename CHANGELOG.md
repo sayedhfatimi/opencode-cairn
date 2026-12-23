@@ -2,6 +2,28 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.9.0 (2026-12-23)
+
+Review sweep, phase 1.
+
+### Fixes
+
+- Auto-masking now wakes a session that never ran `/cairn` once it passes `budget.compactionThreshold`. Before, such a session was passed through untouched however long it grew.
+- Child subagents see a per-task snapshot of the parent's Zones 2–3 instead of nothing.
+- In human mode, the first close archives the task before pruning. After a restart it fetches the host transcript to do so, and it refuses the close when there is nothing it can archive. A host-archived close is archived once.
+- Messages not yet synced are archived before compaction.
+- Background results are matched in linear time.
+- A model-catalog miss is no longer cached for the life of the process.
+
+### Changed
+
+- The context window comes from OpenCode's model catalog (`limit.input`, else `limit.context`); `defaultContextWindow` applies only when the catalog gives no limit.
+- `coldCacheMode: "confirm"`: the cold request OpenCode sends anyway now counts as acknowledged, so later steps are warm. The advisory stays on that request.
+
+### Changed (model-visible)
+
+- A second `cairn_close_task` or `cairn_abandon_task` in the same assistant message is rejected with an error telling the model to close the active task in a later message.
+
 ## 0.8.3 (2026-12-22)
 
 ### Fixes
