@@ -57,7 +57,7 @@ export interface CairnPluginOptions {
    * - "leading-message": always keep `event.system` immutable and place Zones 2–3 at `event.messages[0]`.
    */
   readonly zone23Placement?: Zone23Placement;
-  /** Optional model ref string (e.g. { providerID: "anthropic", id: "claude-haiku-4-5" }) for Stage-2 compaction & consolidation. */
+  /** Optional model ref object (e.g. `{ providerID: "<provider>", id: "<model id>" }`) for Stage-2 compaction & consolidation. */
   readonly summarizerModel?: {
     readonly providerID: string;
     readonly id: string;

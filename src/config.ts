@@ -82,10 +82,17 @@ export function resolveDefaultCacheTTLMs(options: CairnPluginOptions): number {
     : DEFAULT_CACHE_TTL_MS;
 }
 
+/** A string with at least one non-whitespace character. */
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 /**
  * The `summarizerModel` rule shared by every entry path (ctx.options, a programmatic
  * override, options handed straight to the session manager): a plain object whose
- * `providerID` and `id` are non-empty strings. Extra keys are allowed and kept.
+ * `providerID` and `id` are non-blank strings and whose `variant`, when set, is a
+ * non-blank string too (OpenCode's model ref types it as an optional string). Other
+ * keys are ignored. A valid value is kept unchanged (no trimming).
  */
 export function isValidSummarizerModel(
   value: unknown,
@@ -97,12 +104,11 @@ export function isValidSummarizerModel(
   if (proto !== Object.prototype && proto !== null) {
     return false;
   }
-  const { providerID, id } = value as Record<string, unknown>;
+  const { providerID, id, variant } = value as Record<string, unknown>;
   return (
-    typeof providerID === "string" &&
-    providerID.length > 0 &&
-    typeof id === "string" &&
-    id.length > 0
+    isNonBlankString(providerID) &&
+    isNonBlankString(id) &&
+    (variant === undefined || isNonBlankString(variant))
   );
 }
 
@@ -152,7 +158,7 @@ const BOOLEAN_KEYS: ReadonlyArray<keyof CairnPluginOptions> = [
  * Plugin options with every invalid or `undefined` value dropped so the next layer (else
  * the default) applies: mode keys must be a known value, `autoMask` and `setCacheAffinity` booleans,
  * `defaultContextWindow` and `defaultCacheTTLMs` a finite number `> 0`, `summarizerModel` a
- * `{ providerID, id }` model ref (`isValidSummarizerModel`). `budget` is kept
+ * `{ providerID, id, variant? }` model ref (`isValidSummarizerModel`). `budget` is kept
  * as given: `resolvePluginOptions` merges it field by field and the session manager runs
  * it through core `sanitizeBudgetPatch`. Used for `ctx.options`, programmatic overrides
  * and options handed straight to the session manager; a nullish or non-object value
