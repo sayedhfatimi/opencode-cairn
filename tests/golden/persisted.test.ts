@@ -113,20 +113,55 @@ describe("golden: persisted OpenCode storage", () => {
     "persisted-storage-v0.10.golden",
   ]) {
     test(`storage from ${fixture} reloads: inspect, inherit and project`, async () => {
-      await expectReloadGolden(fixture);
+      const storage = await expectReloadGolden(fixture);
+      for (const [key, value] of storage) {
+        if (key.startsWith("cairn:stream:")) {
+          expect(Array.isArray((value as { events?: unknown }).events)).toBe(
+            false,
+          );
+        }
+      }
     });
   }
+
+  test("legacy v0.10 stream migrated: storage keys before and after the first load", async () => {
+    const stored = readFixture("persisted-storage-v0.10.golden");
+    const harness = await setupGoldenHost();
+    for (const [key, value] of Object.entries(stored)) {
+      harness.host.storage.set(key, value);
+    }
+    const sortedKeys = () => [...harness.host.storage.keys()].sort();
+    const before = sortedKeys();
+    await harness.host.runCommand("oc-gold-store", "inspect");
+    const after = sortedKeys();
+    const head = harness.host.storage.get("cairn:stream:oc-gold-store");
+    await harness.cleanup();
+    expectGolden(
+      "persisted-migration.golden",
+      dump({ "keys before": before, "keys after": after, head }),
+    );
+  });
 });
 
-/** Loads `fixture` into a fresh host, then pins inspect, child and parent projections. */
-async function expectReloadGolden(fixture: string): Promise<void> {
-  (Math.random as Mock<() => number>).mockReturnValue(0.25);
+/** A golden fixture parsed as a storage map (`key -> value`). */
+function readFixture(fixture: string): Record<string, unknown> {
   const raw = readFileSync(
     join(import.meta.dir, "__fixtures__", fixture),
     "utf8",
   );
   expect(raw.includes("<undefined>")).toBe(false);
-  const stored = JSON.parse(raw) as Record<string, unknown>;
+  return JSON.parse(raw) as Record<string, unknown>;
+}
+
+/**
+ * Loads `fixture` into a fresh host, then pins inspect, child and parent projections.
+ * Returns the host storage as it stands afterwards.
+ */
+async function expectReloadGolden(
+  fixture: string,
+): Promise<Map<string, unknown>> {
+  (Math.random as Mock<() => number>).mockReturnValue(0.25);
+  const stored = readFixture(fixture);
   const harness = await setupGoldenHost({
     parents: new Map([["oc-gold-store-child", "oc-gold-store"]]),
   });
@@ -156,4 +191,5 @@ async function expectReloadGolden(fixture: string): Promise<void> {
   });
   await harness.cleanup();
   expectGolden("persisted-reload.golden", dump(harness.log));
+  return harness.host.storage;
 }
