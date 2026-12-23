@@ -377,6 +377,31 @@ describe("segmented event stream (R4-07)", () => {
     expect(await store.exists(SEG_SID)).toBe(false);
   });
 
+  test("(i2) a crash during clearSession never leaves a head without its segments", async () => {
+    const { storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 140);
+    expect((map.get(HEAD_KEY) as HeadValue).segmentCount).toBe(3);
+    // The process dies while removing segment 1.
+    const crashing: StorageLike = {
+      ...storage,
+      remove: async (key) => {
+        if (key === seg(1)) {
+          throw new Error("simulated crash");
+        }
+        await storage.remove(key);
+      },
+    };
+    await expect(
+      new OpenCodeStorageSessionStore(crashing).clearSession(SEG_SID),
+    ).rejects.toThrow("simulated crash");
+    const restarted = new OpenCodeStorageSessionStore(storage);
+    expect(await restarted.exists(SEG_SID)).toBe(false);
+    expect(await restarted.loadEvents(SEG_SID)).toEqual([]);
+    await restarted.appendEvents(SEG_SID, 0, [makeEvent(1)]);
+    expect(seqsOf(await restarted.loadEvents(SEG_SID))).toEqual([1]);
+  });
+
   test("(j) concurrent appends, loads and a clear on one session serialize", async () => {
     const { storage, map } = createRecordingStorage({ yieldEachCall: true });
     const store = new OpenCodeStorageSessionStore(storage);

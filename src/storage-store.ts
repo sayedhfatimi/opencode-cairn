@@ -451,13 +451,15 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     const cursorSessionID = rawSessionID ?? String(sessionId);
     await this.writeLocks.run(this.streamKey(sessionId), async () => {
       const raw = await this.storage.get(this.streamKey(sessionId));
+      // The head goes first: it is the commit point, so a crash after it leaves only
+      // orphan segments, which are never read and are overwritten from 0 on reuse.
+      await this.storage.remove(this.streamKey(sessionId));
       if (isStreamHead(raw)) {
         // One past the end too: a crashed append can leave a segment there.
         for (let index = 0; index <= raw.segmentCount; index += 1) {
           await this.storage.remove(this.segmentKey(sessionId, index));
         }
       }
-      await this.storage.remove(this.streamKey(sessionId));
     });
     await this.writeLocks.run(this.snapshotKey(sessionId), async () => {
       await this.storage.remove(this.snapshotKey(sessionId));
