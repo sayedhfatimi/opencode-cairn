@@ -14,6 +14,7 @@ import {
   type RequestProjection,
   type ResolvedArchiveContent,
   type RestoreOptions,
+  reconcileRecordedTurns,
   type SessionInspection,
   type StubId,
   type SummarizationPort,
@@ -21,6 +22,7 @@ import {
   type TaskCloseOutcome,
   type TaskId,
   type TurnId,
+  turnGroupsEquivalent,
 } from "@sayedhfatimi/cairn/core";
 import { isModelAuthored } from "./authority.js";
 import {
@@ -36,9 +38,8 @@ import {
 } from "./config.js";
 import {
   collectEraTurns,
-  compareTurns,
   findRecordedTurn,
-  sameContent,
+  HISTORY_COMPARISON,
   skipClosedReply,
   syncHostHistory,
 } from "./history-sync.js";
@@ -229,7 +230,11 @@ function transcriptCandidatesToArchive(
   if (start === -1) {
     return candidates;
   }
-  const r = compareTurns(turns, candidates, start);
+  const r = reconcileRecordedTurns(
+    turns,
+    candidates.slice(start),
+    HISTORY_COMPARISON,
+  );
   if (r.outcome === "diverged") {
     return candidates.slice(start + r.matched);
   }
@@ -799,7 +804,10 @@ export class CairnSessionManager {
       offset >= 0 &&
       keptCandidates.every((c, i) => {
         const turn = activeTurns[offset + i];
-        return turn !== undefined && sameContent(turn.turnGroup, c.turnGroup);
+        return (
+          turn !== undefined &&
+          turnGroupsEquivalent(turn.turnGroup, c.turnGroup, HISTORY_COMPARISON)
+        );
       })
         ? activeTurns.slice(offset).map((t) => t.turnId)
         : [];

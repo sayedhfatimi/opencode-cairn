@@ -3,11 +3,12 @@ import {
   type AtomicTurnGroup,
   type CanonicalSessionState,
   type ContextSession,
-  canonicalStringify,
+  type ReconcileOptions,
   type RequestProjection,
+  reconcileRecordedTurns,
   type TaskId,
-  type TextBlock,
   type TurnId,
+  turnGroupsEquivalent,
 } from "@sayedhfatimi/cairn/core";
 import { parseCloseFinalTurnSeq, parseOpenCodeTurnId } from "./ids.js";
 import {
@@ -73,163 +74,23 @@ export function collectEraTurns(
   return era;
 }
 
-function joinedText(blocks: readonly TextBlock[]): TextBlock[] {
-  return blocks.length > 1
-    ? [{ kind: "text", text: blocks.map((b) => b.text).join("\n") }]
-    : [...blocks];
-}
+/**
+ * How turns are compared on every sync path (core's `reconcileRecordedTurns` and
+ * `turnGroupsEquivalent`): drift-tolerant (tool result content not compared, a prompt
+ * rewritten in place folded when the next pair matches) and loose-shaped (text blocks
+ * joined, `providerMetadata` ignored: a close-final turn and a stored transcript hold
+ * replies in another shape).
+ */
+export const HISTORY_COMPARISON: ReconcileOptions = {
+  drift: true,
+  looseShape: true,
+};
 
 /**
- * `group` as compared, without `turnId` and `timestamp`: text blocks joined into one (a
- * close-final turn and a stored transcript hold a reply's text parts as one block, the
- * hook converter one block per part); tool uses without `providerMetadata` (absent from
- * the stored transcript); tool results without their content, so OpenCode clearing old
- * tool outputs in place is drift, not a change (the tool calls and their ids still
- * count). Otherwise core's `turnGroupsEquivalent` normalisation: `isError: false` and an
- * empty preamble equal absent ones.
+ * The strict comparison, for telling whether a pending compaction was applied: no drift
+ * (tool result content counts), loose shape as above.
  */
-function comparisonShape(group: AtomicTurnGroup, strict = false): unknown {
-  if (group.kind !== "tool_exchange") {
-    return { kind: group.kind, content: joinedText(group.content) };
-  }
-  const preamble =
-    group.assistantPreamble !== undefined && group.assistantPreamble.length > 0
-      ? { assistantPreamble: joinedText(group.assistantPreamble) }
-      : {};
-  return {
-    kind: group.kind,
-    ...preamble,
-    toolUses: group.toolUses.map(({ providerMetadata: _meta, ...use }) => use),
-    toolResults: group.toolResults.map((r) => ({
-      toolCallId: r.toolCallId,
-      ...(strict ? { content: r.content } : {}),
-      ...(r.isError === true ? { isError: true } : {}),
-    })),
-  };
-}
-
-/** Comparable text of each turn group, cached per group object (recorded and candidate). */
-const comparableTexts = new WeakMap<AtomicTurnGroup, string>();
-
-function comparableText(group: AtomicTurnGroup): string {
-  let text = comparableTexts.get(group);
-  if (text === undefined) {
-    text = canonicalStringify(comparisonShape(group));
-    comparableTexts.set(group, text);
-  }
-  return text;
-}
-
-/** Strict comparable texts (tool result content included), cached per group object. */
-const strictTexts = new WeakMap<AtomicTurnGroup, string>();
-
-/**
- * True when two turn groups are equal with no drift allowed: tool result content counts
- * (text blocks are still joined and `providerMetadata` ignored). Used to tell whether a
- * pending compaction was applied.
- */
-function strictlyEqual(a: AtomicTurnGroup, b: AtomicTurnGroup): boolean {
-  const text = (group: AtomicTurnGroup): string => {
-    let t = strictTexts.get(group);
-    if (t === undefined) {
-      t = canonicalStringify(comparisonShape(group, true));
-      strictTexts.set(group, t);
-    }
-    return t;
-  };
-  return text(a) === text(b);
-}
-
-/** True when a recorded turn and a candidate carry the same content (as compared). */
-export function sameContent(
-  recorded: AtomicTurnGroup,
-  candidate: AtomicTurnGroup,
-): boolean {
-  return comparableText(recorded) === comparableText(candidate);
-}
-
-/** How recorded turns compare with the candidates from a position (see `compareTurns`). */
-export interface TurnComparison {
-  readonly outcome: "matched" | "shorter" | "diverged";
-  /**
-   * Candidates consumed from the start position; on a divergence, the offset of the first
-   * candidate that is not equivalent.
-   */
-  readonly matched: number;
-  /** On a divergence, the position in `turns` of the recorded turn it is paired with. */
-  readonly recordedAt: number | null;
-}
-
-/**
- * Compares `turns` with the candidates from `from`, in order, like core's
- * `reconcileRecordedTurns` (a turn without an index is matched opportunistically and
- * otherwise skipped; indices are never compared), with drift folded in: a pair is
- * equivalent when its content compares equal (tool result content aside, see
- * `comparisonShape`) or when both are user messages whose text differs and the next pair
- * compares equal (another plugin rewriting a prompt per request). The first pair that is
- * not equivalent is the divergence: a revert or a new era applies there, never before.
- * A same-length revert-and-retype changes the prompt and what follows it, and a
- * compaction changes everything, so neither is drift. (The plugin's converter never
- * emits an unanswered trailing tool call, so core's pending-tail rule has nothing to do
- * here.) Comparable texts are cached per turn group, so each candidate is serialised
- * once per hook however many comparisons run.
- */
-export function compareTurns(
-  turns: readonly EraTurn[],
-  candidates: readonly OpenCodeTurnCandidate[],
-  from: number,
-): TurnComparison {
-  let r = 0;
-  let c = from;
-  while (r < turns.length && c < candidates.length) {
-    const turn = turns[r] as EraTurn;
-    const candidate = candidates[c] as OpenCodeTurnCandidate;
-    if (
-      sameContent(turn.turnGroup, candidate.turnGroup) ||
-      isPromptDrift(turns, r, candidates, c)
-    ) {
-      r += 1;
-      c += 1;
-      continue;
-    }
-    if (turn.msgIndex === undefined) {
-      r += 1;
-      continue;
-    }
-    return { outcome: "diverged", matched: c - from, recordedAt: r };
-  }
-  const leftover = turns.slice(r).some((t) => t.msgIndex !== undefined);
-  return {
-    outcome: leftover ? "shorter" : "matched",
-    matched: c - from,
-    recordedAt: null,
-  };
-}
-
-/**
- * A user message rewritten in place: the next recorded turn still matches in place. A
- * real revert-and-retype only looks like this when the hook for the retyped prompt was
- * lost (failed open) and a later hook sees the retyped prompt followed by a reply equal to
- * the old one: then the old prompt stays recorded.
- */
-function isPromptDrift(
-  turns: readonly EraTurn[],
-  r: number,
-  candidates: readonly OpenCodeTurnCandidate[],
-  c: number,
-): boolean {
-  const turn = turns[r];
-  const next = turns[r + 1];
-  const nextCandidate = candidates[c + 1];
-  return (
-    turn?.msgIndex !== undefined &&
-    turn.turnGroup.kind === "user_turn" &&
-    candidates[c]?.turnGroup.kind === "user_turn" &&
-    next?.msgIndex !== undefined &&
-    nextCandidate !== undefined &&
-    sameContent(next.turnGroup, nextCandidate.turnGroup)
-  );
-}
+const STRICT_COMPARISON: ReconcileOptions = { looseShape: true };
 
 /** Position of the first candidate starting at or after message `msgIndex`. */
 export function positionAt(
@@ -336,7 +197,11 @@ function skipToNextTask(
     if (
       candidate === undefined ||
       candidate.turnGroup.kind === "user_turn" ||
-      sameContent(first.turnGroup, candidate.turnGroup)
+      turnGroupsEquivalent(
+        first.turnGroup,
+        candidate.turnGroup,
+        HISTORY_COMPARISON,
+      )
     ) {
       return next;
     }
@@ -361,7 +226,8 @@ export function findRecordedTurn(
   }
   return candidates.findIndex(
     (c) =>
-      c.msgIndex > afterMsgIndex && sameContent(turn.turnGroup, c.turnGroup),
+      c.msgIndex > afterMsgIndex &&
+      turnGroupsEquivalent(turn.turnGroup, c.turnGroup, HISTORY_COMPARISON),
   );
 }
 
@@ -454,8 +320,8 @@ export interface SyncHostHistoryResult {
 
 /**
  * Reconciles OpenCode's visible list with the current era's recorded turns and records
- * what is new (see the module comment). Turns are compared with `compareTurns` (drift is
- * not a divergence). The active task is found in the list by its first recorded turn and
+ * what is new (see the module comment). Turns are compared as `HISTORY_COMPARISON` says
+ * (drift is not a divergence). The active task is found in the list by its first recorded turn and
  * compared from there; only when it is not in view are the closed tasks compared. Rules:
  * - every turn matches: record the candidates after the last matched one;
  * - the list is a prefix of the recorded turns: record nothing (a cleared revert matches
@@ -584,7 +450,11 @@ export async function syncHostHistory(
         const candidate = candidates[i];
         return (
           candidate !== undefined &&
-          strictlyEqual(turn.turnGroup, candidate.turnGroup)
+          turnGroupsEquivalent(
+            turn.turnGroup,
+            candidate.turnGroup,
+            STRICT_COMPARISON,
+          )
         );
       })
     ) {
@@ -596,8 +466,18 @@ export async function syncHostHistory(
         earliest !== undefined &&
         latest !== undefined &&
         candidates[0] !== undefined &&
-        strictlyEqual(earliest.turnGroup, candidates[0].turnGroup) &&
-        candidates.some((c) => strictlyEqual(latest.turnGroup, c.turnGroup));
+        turnGroupsEquivalent(
+          earliest.turnGroup,
+          candidates[0].turnGroup,
+          STRICT_COMPARISON,
+        ) &&
+        candidates.some((c) =>
+          turnGroupsEquivalent(
+            latest.turnGroup,
+            c.turnGroup,
+            STRICT_COMPARISON,
+          ),
+        );
       if (earliest !== undefined && !notApplied) {
         return newEra(pendingEra);
       }
@@ -653,7 +533,11 @@ export async function syncHostHistory(
       visible,
       Math.min(fromCursor, candidates[anchor]?.msgIndex ?? fromCursor),
     );
-    const cmp = compareTurns(active, candidates, anchor);
+    const cmp = reconcileRecordedTurns(
+      active,
+      candidates.slice(anchor),
+      HISTORY_COMPARISON,
+    );
     if (cmp.outcome === "matched") {
       await recordFrom(
         Math.max(anchor + cmp.matched, positionAt(candidates, boundary)),
@@ -672,7 +556,14 @@ export async function syncHostHistory(
     if (at === 0 && !lonePrompt) {
       return newEra(era);
     }
-    return revert(at, cmp.recordedAt ?? 0, boundary);
+    return revert(
+      at,
+      Math.max(
+        0,
+        active.findIndex((t) => t.turnId === cmp.withdrawable[0]),
+      ),
+      boundary,
+    );
   }
 
   // No active turn in view: compare the closed tasks in order.
@@ -692,7 +583,11 @@ export async function syncHostHistory(
     const head = segment.turns[0];
     if (divergedAt !== null || shorter || head === undefined) return;
     pos = skipToNextTask(candidates, pos, head);
-    const cmp = compareTurns(segment.turns, candidates, pos);
+    const cmp = reconcileRecordedTurns(
+      segment.turns,
+      candidates.slice(pos),
+      HISTORY_COMPARISON,
+    );
     if (cmp.outcome === "diverged") {
       divergedAt = pos + cmp.matched;
       return;
@@ -798,7 +693,11 @@ function survivingCount(
       if (
         turn === undefined ||
         candidate === undefined ||
-        !sameContent(turn.turnGroup, candidate.turnGroup)
+        !turnGroupsEquivalent(
+          turn.turnGroup,
+          candidate.turnGroup,
+          HISTORY_COMPARISON,
+        )
       ) {
         same = false;
         break;
