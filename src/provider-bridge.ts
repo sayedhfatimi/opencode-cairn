@@ -61,6 +61,8 @@ export type TextGenerator = (input: {
 /**
  * SummarizationPort backed by OpenCode's stateless text generation API when available,
  * with a clean deterministic fallback so Stage-2 compaction and pin consolidation never crash.
+ * The plugin does not call this summarizer today: it never runs Stage-2 compaction, pin
+ * distillation or pin consolidation, so only code that drives those core operations reaches it.
  */
 export class OpenCodeSummarizer implements SummarizationPort {
   private readonly generateText: TextGenerator | undefined;
