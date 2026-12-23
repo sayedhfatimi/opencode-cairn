@@ -11,6 +11,7 @@ import { CAIRN_COMMAND_DESCRIPTION, executeCairnCommand } from "./commands.js";
 import { resolvePluginOptions } from "./config.js";
 import { errorMessage } from "./errors.js";
 import {
+  createModelContextWindowResolver,
   createOpenCodeTextGenerator,
   createParentSessionResolver,
   createTrailingAssistantFetcher,
@@ -205,6 +206,7 @@ export function createCairnPlugin(
         ...(overrides?.clock !== undefined ? { clock: overrides.clock } : {}),
         fetchTrailingAssistantText: createTrailingAssistantFetcher(ctx),
         resolveParentSessionId: createParentSessionResolver(ctx),
+        resolveModelContextWindow: createModelContextWindowResolver(ctx),
       });
 
       const hookDeps: ContextHookDeps = {

@@ -122,6 +122,8 @@ export function createFakeHost(params?: {
   readonly sessionContext?: (input: {
     readonly sessionID: string;
   }) => Promise<readonly unknown[]>;
+  /** `ctx.model.list()` (OpenCode's model catalog); `ctx.model` is absent when undefined. */
+  readonly modelList?: () => Promise<unknown>;
 }) {
   const storage = new Map<string, unknown>();
   const commands = new Map<string, CommandDefinition>();
@@ -136,6 +138,9 @@ export function createFakeHost(params?: {
 
   const ctx = {
     options: params?.options ?? {},
+    ...(params?.modelList !== undefined
+      ? { model: { list: params.modelList } }
+      : {}),
     storage: {
       get: async (k: string) => storage.get(k),
       set: async (k: string, v: unknown) => {

@@ -28,6 +28,7 @@ import {
   DEFAULT_COLD_CACHE_MODE,
   DEFAULT_CONTROLLER_MODE,
   DEFAULT_MAX_CACHED_SESSIONS,
+  isValidContextWindow,
   parsePluginOptions,
   resolveDefaultCacheTTLMs,
   resolveDefaultContextWindow,
@@ -59,10 +60,21 @@ export type ParentSessionResolver = (
   sessionID: string,
 ) => Promise<string | null>;
 
+/** Resolves a cairn model id (`<providerID>/<id>`) to its catalog context window, or null. */
+export type ModelContextWindowResolver = (
+  modelId: string,
+) => Promise<number | null>;
+
 const MAX_ANCESTOR_DEPTH = 8;
+
+/** Provider model id for a session opened by a command or tool that names no model. */
+const DEFAULT_PROVIDER_MODEL_ID = "opencode/default";
 
 /** The resolved-parent cache holds this many entries per cached session. */
 const PARENT_ID_CACHE_SIZE_FACTOR = 4;
+
+/** Model ids whose catalog context window is kept in memory. */
+const CONTEXT_WINDOW_CACHE_SIZE = 256;
 
 /** Drops the least recently inserted entry once `map` holds `maxSize` entries. */
 function evictOldestWhenFull<K, V>(map: Map<K, V>, maxSize: number): void {
@@ -98,6 +110,12 @@ export interface SessionManagerOptions {
   readonly fetchTrailingAssistantText?: TrailingAssistantFetcher;
   /** Optional host callback returning the parent sessionID for a child subagent session (via ctx.session.get). */
   readonly resolveParentSessionId?: ParentSessionResolver;
+  /**
+   * Optional host callback returning a model's context window from OpenCode's model catalog
+   * (`limit.context`); without one, or when it returns null or throws, the window is
+   * `defaultContextWindow`.
+   */
+  readonly resolveModelContextWindow?: ModelContextWindowResolver;
   /** Maximum cached live ContextSession handles retained in memory (default 64). */
   readonly maxCachedSessions?: number;
 }
@@ -163,6 +181,9 @@ export class CairnSessionManager {
     | TrailingAssistantFetcher
     | undefined;
   private readonly resolveParentSessionId: ParentSessionResolver | undefined;
+  private readonly resolveModelContextWindow:
+    | ModelContextWindowResolver
+    | undefined;
   private readonly maxCachedSessions: number;
   private readonly sessions = new Map<
     string,
@@ -173,6 +194,13 @@ export class CairnSessionManager {
     readonly SessionRequestMessage[]
   >();
   private readonly parentIdCache = new Map<string, string | null>();
+  /** Catalog context window per model id (null: not in the catalog); failures are not kept. */
+  private readonly contextWindowCache = new Map<string, number | null>();
+  /** The model id each live session's provider was built for. */
+  private readonly providerModelIds = new WeakMap<
+    ContextSession<RequestProjection>,
+    string
+  >();
   private readonly sessionLocks = new KeyedMutex();
 
   constructor(options: SessionManagerOptions) {
@@ -183,6 +211,7 @@ export class CairnSessionManager {
     this.clock = options.clock ?? defaultClock;
     this.fetchTrailingAssistantText = options.fetchTrailingAssistantText;
     this.resolveParentSessionId = options.resolveParentSessionId;
+    this.resolveModelContextWindow = options.resolveModelContextWindow;
     this.maxCachedSessions =
       options.maxCachedSessions ?? DEFAULT_MAX_CACHED_SESSIONS;
   }
@@ -202,10 +231,42 @@ export class CairnSessionManager {
     setBoundedLru(this.sessions, sessionID, session, this.maxCachedSessions);
   }
 
-  private buildProvider(modelId: string): OpenCodeProviderAdapter {
+  /**
+   * The model's context window from the host's model catalog, else `defaultContextWindow`.
+   * `modelId` undefined (a command or tool that names no model) skips the lookup.
+   */
+  private async resolveContextWindow(
+    modelId: string | undefined,
+  ): Promise<number> {
+    const fallback = resolveDefaultContextWindow(this.pluginOptions);
+    if (modelId === undefined || this.resolveModelContextWindow === undefined) {
+      return fallback;
+    }
+    if (!this.contextWindowCache.has(modelId)) {
+      let resolved: number | null;
+      try {
+        const window = await this.resolveModelContextWindow(modelId);
+        resolved = isValidContextWindow(window) ? window : null;
+      } catch {
+        // Not cached: a transient catalog failure is retried on the next request.
+        return fallback;
+      }
+      setBoundedLru(
+        this.contextWindowCache,
+        modelId,
+        resolved,
+        CONTEXT_WINDOW_CACHE_SIZE,
+      );
+    }
+    return this.contextWindowCache.get(modelId) ?? fallback;
+  }
+
+  private async buildProvider(
+    modelId: string | undefined,
+  ): Promise<OpenCodeProviderAdapter> {
     return new OpenCodeProviderAdapter({
-      modelId,
-      maxContextWindow: resolveDefaultContextWindow(this.pluginOptions),
+      modelId: modelId ?? DEFAULT_PROVIDER_MODEL_ID,
+      maxContextWindow: await this.resolveContextWindow(modelId),
       cacheTTLMs: resolveDefaultCacheTTLMs(this.pluginOptions),
     });
   }
@@ -393,11 +454,18 @@ export class CairnSessionManager {
     sessionID: string,
     modelId?: string,
   ): Promise<ContextSession<RequestProjection>> {
-    const resolvedModel = modelId ?? "opencode/default";
     const cached = this.sessions.get(sessionID);
     if (cached !== undefined) {
-      if (modelId !== undefined && cached.state.lastModelId !== modelId) {
-        const switched = cached.switchProvider(this.buildProvider(modelId));
+      // Compared with the provider's own model, not the state's last telemetry model: a
+      // session a command opened (or resumed) without a model must still switch to it.
+      if (
+        modelId !== undefined &&
+        this.providerModelIds.get(cached) !== modelId
+      ) {
+        const switched = cached.switchProvider(
+          await this.buildProvider(modelId),
+        );
+        this.providerModelIds.set(switched, modelId);
         this.cacheSession(sessionID, switched);
         return switched;
       }
@@ -406,7 +474,7 @@ export class CairnSessionManager {
     }
 
     const cairnId = toCairnSessionId(sessionID);
-    const provider = this.buildProvider(resolvedModel);
+    const provider = await this.buildProvider(modelId);
     const exists = await this.store.exists(cairnId);
     const session = exists
       ? await ContextSession.resume({
@@ -433,6 +501,7 @@ export class CairnSessionManager {
           snapshotIntervalEvents: SNAPSHOT_INTERVAL_EVENTS,
         });
 
+    this.providerModelIds.set(session, provider.modelId);
     this.cacheSession(sessionID, session);
     return session;
   }
@@ -698,5 +767,6 @@ export class CairnSessionManager {
     this.sessions.clear();
     this.observedMessages.clear();
     this.parentIdCache.clear();
+    this.contextWindowCache.clear();
   }
 }

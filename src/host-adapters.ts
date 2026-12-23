@@ -1,6 +1,8 @@
 import type { Context } from "@opencode/plugin/promise/plugin";
+import { isValidContextWindow } from "./config.js";
 import type { TextGenerator } from "./provider-bridge.js";
 import type {
+  ModelContextWindowResolver,
   ParentSessionResolver,
   TrailingAssistantFetcher,
 } from "./session-manager.js";
@@ -93,5 +95,50 @@ export function createParentSessionResolver(
     return typeof info?.parentID === "string" && info.parentID.trim().length > 0
       ? info.parentID
       : null;
+  };
+}
+
+/** A model catalog entry, as far as the context window lookup reads it. */
+interface CatalogModel {
+  readonly providerID?: unknown;
+  readonly id?: unknown;
+  readonly limit?: { readonly context?: unknown } | null;
+}
+
+/**
+ * Resolves a cairn model id (`<providerID>/<id>`, see `openCodeModelId`) to the model's
+ * `limit.context` from OpenCode's model catalog (`ctx.model.list()`), or null when the
+ * host has no catalog, the model is not listed, or its window is not a number `> 0`.
+ * Catalog failures propagate so the caller can fall back without caching them.
+ */
+export function createModelContextWindowResolver(
+  ctx: Context,
+): ModelContextWindowResolver {
+  return async (modelId: string): Promise<number | null> => {
+    // Hosts without a model catalog (older or test hosts) resolve no windows.
+    const listFn: (() => Promise<unknown>) | undefined = (
+      ctx as { readonly model?: { readonly list?: () => Promise<unknown> } }
+    ).model?.list;
+    if (typeof listFn !== "function") {
+      return null;
+    }
+    const listed = await listFn.call(ctx.model);
+    const models: readonly unknown[] = Array.isArray(listed)
+      ? listed
+      : Array.isArray((listed as { readonly data?: unknown } | null)?.data)
+        ? (listed as { readonly data: readonly unknown[] }).data
+        : [];
+    for (const entry of models) {
+      const model = entry as CatalogModel | null;
+      if (
+        typeof model?.providerID === "string" &&
+        typeof model.id === "string" &&
+        `${model.providerID}/${model.id}` === modelId
+      ) {
+        const context = model.limit?.context;
+        return isValidContextWindow(context) ? context : null;
+      }
+    }
+    return null;
   };
 }
