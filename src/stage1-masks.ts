@@ -46,7 +46,10 @@ export function pushUserTurnMask(
   }
 }
 
-/** Collects all active Stage-1 mask placeholders for the current task directly from state. */
+/**
+ * Collects all active Stage-1 mask placeholders for the current task directly from state,
+ * skipping targets on withdrawn turns.
+ */
 export function collectActiveTaskMasks(
   state: CanonicalSessionState,
   turnSeqFloor: number,
@@ -59,6 +62,9 @@ export function collectActiveTaskMasks(
   for (const batch of state.maskBatches) {
     if (batch.taskId !== state.activeTaskId) continue;
     for (const target of batch.targets) {
+      // A revert withdrew the turn: its mask no longer applies (a re-recorded turn
+      // may carry the same tool-call id).
+      if (state.turns.get(target.turnId)?.withdrawn === true) continue;
       if (target.targetKind === "user_turn") {
         pushUserTurnMask(
           userTurnsByMsgIndex,
