@@ -151,6 +151,8 @@ async function handleCompactionEvent(
       if (!(await manager.hasActiveState(event.sessionID))) {
         return;
       }
+      // Archive what is about to be compacted away (e.g. a final reply no hook synced).
+      await manager.syncBeforeCompaction(event.sessionID, event.messages);
       const { snapshot } = await manager.inspect(event.sessionID);
       if (snapshot === null || !hasZone23Content(snapshot)) {
         await manager.resetCursorAfterCompaction(event.sessionID);
