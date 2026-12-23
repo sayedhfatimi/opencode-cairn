@@ -61,8 +61,10 @@ export interface CairnPluginOptions {
    * Optional model ref object (e.g. `{ providerID: "<provider>", id: "<model id>" }`) for
    * OpenCode's text generator, used by the plugin's summarizer. Currently has no effect: the
    * plugin never runs Stage-2 LLM compaction, pin distillation or pin consolidation (the
-   * context hook and `/cairn compact` run only deterministic Stage-1 masking), and
-   * `CairnSessionManager` never reads it (callers pass their own `summarizer`).
+   * context hook and `/cairn mask` run only deterministic Stage-1 masking; a `distilled`
+   * pin, the default kind of `cairn_pin` / `cairn_propose_pin`, stores the model's own text
+   * with no summarizer involved), and `CairnSessionManager` never reads it (callers pass
+   * their own `summarizer`).
    */
   readonly summarizerModel?: {
     readonly providerID: string;
