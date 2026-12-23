@@ -107,13 +107,17 @@ export function createParentSessionResolver(
 interface CatalogModel {
   readonly providerID?: unknown;
   readonly id?: unknown;
-  readonly limit?: { readonly context?: unknown } | null;
+  readonly limit?: {
+    readonly context?: unknown;
+    readonly input?: unknown;
+  } | null;
 }
 
 /**
  * Resolves a cairn model id (`<providerID>/<id>`, see `openCodeModelId`) to the model's
- * `limit.context` from OpenCode's model catalog (`ctx.model.list()`), or null when the
- * host has no catalog, the model is not listed, or its window is not a number `> 0`.
+ * `limit.input` (else `limit.context`) from OpenCode's model catalog (`ctx.model.list()`),
+ * or null when the host has no catalog, the model is not listed, or neither limit is a
+ * number `> 0`.
  * Catalog failures propagate so the caller can fall back without caching them.
  */
 export function createModelContextWindowResolver(
@@ -140,6 +144,12 @@ export function createModelContextWindowResolver(
         typeof model.id === "string" &&
         `${model.providerID}/${model.id}` === modelId
       ) {
+        // Some models accept less input than their context (e.g. 400K context, 272K
+        // input); cairn subtracts only outputReserve, so the input limit is the window.
+        const input = model.limit?.input;
+        if (isValidContextWindow(input)) {
+          return input;
+        }
         const context = model.limit?.context;
         return isValidContextWindow(context) ? context : null;
       }

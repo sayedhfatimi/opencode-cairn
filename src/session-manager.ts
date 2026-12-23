@@ -121,7 +121,7 @@ export interface SessionManagerOptions {
   readonly resolveParentSessionId?: ParentSessionResolver;
   /**
    * Optional host callback returning a model's context window from OpenCode's model catalog
-   * (`limit.context`); without one, or when it returns null or throws, the window is
+   * (`limit.input`, else `limit.context`); without one, or when it returns null or throws, the window is
    * `defaultContextWindow`.
    */
   readonly resolveModelContextWindow?: ModelContextWindowResolver;
