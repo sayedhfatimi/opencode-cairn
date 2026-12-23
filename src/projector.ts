@@ -120,6 +120,10 @@ export async function projectOpenCodeContext(
 
   // Reconcile OpenCode's list with the recorded turns and record what is new (a revert
   // withdraws and re-records; a compaction starts a new era).
+  const converterVersion =
+    "converterVersion" in params
+      ? params.converterVersion
+      : OPENCODE_CONVERTER_VERSION;
   const sync = await syncHostHistory({
     session,
     visible: visibleMessages,
@@ -127,18 +131,11 @@ export async function projectOpenCodeContext(
     nowMs,
     resolveCompaction: true,
     advanceFallback: "keep",
-    converterVersion:
-      "converterVersion" in params
-        ? params.converterVersion
-        : OPENCODE_CONVERTER_VERSION,
+    converterVersion,
   });
   const activeTaskStartIndex = sync.activeTaskStartIndex;
   const { syncedMessageCount, nextTurnSeq, turnSeqFloor, eraChanged } = sync;
   const revertedAt = sync.revertedAt;
-  const converterVersion =
-    "converterVersion" in params
-      ? params.converterVersion
-      : OPENCODE_CONVERTER_VERSION;
 
   const baseSystem = withoutCairnSystemParts(event.system);
 
