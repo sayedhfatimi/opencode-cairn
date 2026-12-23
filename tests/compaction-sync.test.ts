@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { SessionCompaction } from "@opencode/plugin/promise/session";
 import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
 import { createCairnPlugin } from "../src/plugin.js";
@@ -107,6 +107,42 @@ describe("compaction hook syncs the transcript first (R5-02 twin)", () => {
       expect(task2.includes("Question 2")).toBe(true);
       expect(task2.includes("ANSWER_2")).toBe(true);
     } finally {
+      await dispose?.();
+    }
+  });
+
+  test("a cursor write that fails in the compaction hook still leaves Zones 2–3 and the guard in the prompt", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const host = createFakeHost();
+    const plugin = createCairnPlugin({ clock: new ManualClock(1_000) });
+    const dispose = await plugin.setup(host.ctx);
+    try {
+      const sid = "compact-cursor-write-fails";
+      await host.runCommand(sid, "plan Survive compaction.");
+      await host.runContext(host.makeContextEvent(sid, [userMsg("Q1")]));
+      const storage = (
+        host.ctx as unknown as {
+          storage: { set: (k: string, v: unknown) => Promise<void> };
+        }
+      ).storage;
+      const set = storage.set;
+      storage.set = async (key: string, value: unknown) => {
+        if (key.startsWith("cairn:cursor:")) {
+          throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" });
+        }
+        await set(key, value);
+      };
+      const event = await host.runCompaction(
+        host.makeContextEvent(sid, [
+          userMsg("Q1"),
+          assistantMsg("A1"),
+        ]) as unknown as SessionCompaction,
+      );
+      const system = JSON.stringify(event.system);
+      expect(system).toContain("Survive compaction.");
+      expect(system).toContain("compaction-guard");
+    } finally {
+      warn.mockRestore();
       await dispose?.();
     }
   });

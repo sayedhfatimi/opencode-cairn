@@ -153,8 +153,18 @@ async function handleCompactionEvent(
       if (!(await manager.hasActiveState(event.sessionID))) {
         return;
       }
-      // Archive what is about to be compacted away (e.g. a final reply no hook synced).
-      await manager.prepareCompaction(event.sessionID, event.messages);
+      // Archive what is about to be compacted away (e.g. a final reply no hook synced) and
+      // mark the compaction pending. A failure there (e.g. a cursor write) still leaves the
+      // compaction prompt its Zones 2–3 and guard.
+      try {
+        await manager.prepareCompaction(event.sessionID, event.messages);
+      } catch (err) {
+        console.warn(
+          `[opencode-cairn] compaction hook could not sync session "${event.sessionID}": ${errorMessage(
+            err,
+          )}`,
+        );
+      }
       const { snapshot } = await manager.inspect(event.sessionID);
       if (snapshot === null || !hasZone23Content(snapshot)) {
         return;
