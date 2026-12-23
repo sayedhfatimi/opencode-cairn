@@ -139,6 +139,33 @@ describe("context window from OpenCode's model catalog (R4-12)", () => {
     ).toBe(1_000_000);
   });
 
+  test("a catalog miss is retried after a minute: a model listed later gets its window, in new and cached sessions", async () => {
+    let listed = false;
+    let lookups = 0;
+    const clock = new ManualClock(1_000);
+    const manager = new CairnSessionManager({
+      store: new OpenCodeStorageSessionStore(createMemoryStorage().storage),
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+      clock,
+      resolveModelContextWindow: async () => {
+        lookups += 1;
+        return listed ? 1_000_000 : null;
+      },
+    });
+    const model = "anthropic/claude-sonnet-5-5";
+    expect(await windowOf(manager, "s-early", model)).toBe(200_000);
+    listed = true;
+    // Within a minute the miss is kept (no catalog call per request).
+    expect(await windowOf(manager, "s-early", model)).toBe(200_000);
+    expect(lookups).toBe(1);
+    clock.advance(61_000);
+    expect(await windowOf(manager, "s-late", model)).toBe(1_000_000);
+    // The cached session built on the miss switches to the catalog window too.
+    expect(await windowOf(manager, "s-early", model)).toBe(1_000_000);
+    expect(lookups).toBe(2);
+  });
+
   test("without a resolver the window stays defaultContextWindow (200 000 by default)", async () => {
     expect(
       await windowOf(
