@@ -1160,3 +1160,281 @@ describe("history sync review round 2", () => {
     expect(countOf(recordedTexts(host, sid), "A1-UNSEEN")).toBe(0);
   });
 });
+
+describe("history sync review round 3", () => {
+  const MARKER_FREE_STORED = [
+    { type: "user", text: "Q1" },
+    {
+      type: "assistant",
+      content: [
+        { type: "text", text: "PRE" },
+        {
+          type: "tool",
+          id: "c1",
+          name: "read",
+          state: {
+            status: "completed",
+            input: { path: "a.ts" },
+            content: [{ type: "text", text: "FILE" }],
+          },
+        },
+        { type: "text", text: "FINAL" },
+      ],
+    },
+  ];
+  const SPLIT_REPLY = [
+    userMsg("Q1"),
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "PRE" },
+        { type: "tool-call", id: "c1", name: "read", input: { path: "a.ts" } },
+      ],
+    } as unknown as SessionRequestMessage,
+    toolResultMsg("c1", "read", "FILE"),
+    assistantMsg("FINAL"),
+  ];
+
+  test("a real revert after drift withdraws only from the revert, keeping the drifted turns (and their original output)", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "revert-after-drift";
+    await host.runCommand(sid, "plan Keep history straight.");
+    await context(sid, [userMsg("Q0"), assistantMsg("A0")]);
+    await close(sid, "task 1 done");
+    const head = [userMsg("Q0"), assistantMsg("A0")];
+    const task = (output: string) => [
+      userMsg("Q1"),
+      assistantToolCallMsg("c1", "read", { path: "a.ts" }),
+      toolResultMsg("c1", "read", output),
+      assistantMsg("A1"),
+      userMsg("Q2"),
+      assistantMsg("A2"),
+    ];
+    await context(sid, [...head, ...task("BIG1"), userMsg("Q3")]);
+    // OpenCode clears c1's output; the user reverts Q3 and retypes it.
+    await context(sid, [...head, ...task("[cleared]"), userMsg("Q3-NEW")]);
+    expect(withdrawnIds(host, sid)).toHaveLength(1);
+    const ref = await close(sid, "task 2 done");
+    const archive = await restore(sid, ref);
+    expect(archive).toContain("BIG1");
+    expect(archive).not.toContain("[cleared]");
+    expect(archive).toContain("Q3-NEW");
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q1", "A1", "Q2", "A2", "Q3-NEW"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("tagged-prompt drift at the start of a session without a close is not a new era", async () => {
+    const { host, context } = await setup();
+    const sid = "drift-at-start";
+    await host.runCommand(sid, "plan Coexist with other plugins.");
+    await context(sid, [
+      userMsg("Q1 [t]"),
+      assistantToolCallMsg("c1", "read", { path: "a" }),
+      toolResultMsg("c1", "read", "F1"),
+    ]);
+    await context(sid, [
+      userMsg("Q1"),
+      assistantToolCallMsg("c1", "read", { path: "a" }),
+      toolResultMsg("c1", "read", "F1"),
+      assistantMsg("A1"),
+      userMsg("Q2 [t]"),
+    ]);
+    expect(cursorOf(host, sid).turnSeqFloor ?? 0).toBe(0);
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+    const texts = recordedTexts(host, sid);
+    expect(countOf(texts, "Q1 [t]")).toBe(1);
+    expect(countOf(texts, "Q1")).toBe(0);
+    expect(countOf(texts, "A1")).toBe(1);
+  });
+
+  test("a tagged first prompt with a plain reply (no close) is not a new era and records each prompt once", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "tagged-first-plain";
+    await host.runCommand(sid, "plan Coexist with other plugins.");
+    await context(sid, [userMsg("Q1 [t]")]);
+    await context(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2 [t]")]);
+    expect(cursorOf(host, sid).turnSeqFloor ?? 0).toBe(0);
+    const archive = await restore(sid, await close(sid, "done"));
+    expect(occurrences(archive, "Q1")).toBe(1);
+    expect(occurrences(archive, "A1")).toBe(1);
+  });
+
+  test("after a transcript-archived close, a revert in the active task keeps the closed task pruned", async () => {
+    const host = createFakeHost({
+      sessionContext: async () => MARKER_FREE_STORED,
+    });
+    const first = createCairnPlugin({ clock: new ManualClock(1_000) });
+    const disposeFirst = await first.setup(host.ctx);
+    const sid = "transcript-close-then-revert";
+    await host.runCommand(sid, "plan Keep history straight.");
+    await disposeFirst?.();
+    const second = createCairnPlugin({ clock: new ManualClock(2_000) });
+    const dispose = await second.setup(host.ctx);
+    disposers.push(async () => {
+      await dispose?.();
+    });
+    await host.runCommand(sid, "close task 1 done");
+    const hook = async (messages: SessionRequestMessage[]) => {
+      const event = host.makeContextEvent(sid, messages.slice());
+      await host.runContext(event);
+      return JSON.stringify(event.messages);
+    };
+    await hook([...SPLIT_REPLY, userMsg("Q2")]);
+    await hook([
+      ...SPLIT_REPLY,
+      userMsg("Q2"),
+      assistantMsg("A2"),
+      userMsg("Q3"),
+    ]);
+    const sent = await hook([
+      ...SPLIT_REPLY,
+      userMsg("Q2"),
+      assistantMsg("A2"),
+      userMsg("Q3-NEW"),
+    ]);
+    expect(sent).not.toContain("FINAL");
+    expect(cursorOf(host, sid).activeTaskStartIndex).toBe(4);
+    expect(withdrawnIds(host, sid)).toHaveLength(1);
+    const texts = recordedTexts(host, sid);
+    expect(countOf(texts, "FINAL")).toBe(0);
+    for (const text of ["Q2", "A2", "Q3-NEW"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("a lost cursor write on the hook that handled a revert across a close: the next hooks take the boundary from the log", async () => {
+    quietWarnings();
+    const { host, context } = await setup();
+    const sid = "lost-write-after-revert-across";
+    await host.runCommand(sid, "plan Keep history straight.");
+    const task1 = [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q1B"),
+      assistantMsg("A1B"),
+    ];
+    await context(sid, task1);
+    await host.runCommand(sid, "close task 1 done");
+    await context(sid, [...task1, userMsg("Q2"), assistantMsg("A2")]);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    await context(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q1C")]);
+    failing.on = false;
+    const reverted = [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q1C"),
+      assistantMsg("A1C"),
+      userMsg("Q5"),
+    ];
+    const sent1 = await context(sid, reverted);
+    const sent2 = await context(sid, [
+      ...reverted,
+      assistantMsg("A5"),
+      userMsg("Q6"),
+    ]);
+    for (const sent of [sent1, sent2]) {
+      expect(sent).toContain("Q1C");
+      expect(sent).not.toContain('"A1"');
+    }
+    expect(cursorOf(host, sid).activeTaskStartIndex).toBe(2);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q1C", "A1C", "Q5", "A5", "Q6"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+    // Only the active task's Q2 and A2 were withdrawn (by the revert).
+    expect(withdrawnIds(host, sid)).toHaveLength(2);
+  });
+
+  test("a converter change with a compaction pending resolves the compaction first (a new era) and records the compacted list", async () => {
+    const { storage } = createMemoryStorage();
+    const manager = new CairnSessionManager({
+      store: new OpenCodeStorageSessionStore(storage),
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+    });
+    const sid = "adoption-with-compaction";
+    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-5-5");
+    await session.updatePlan("Survive compaction.", "Plan");
+    const first = await projectOpenCodeContext({
+      session,
+      event: makeEvent(sid, [
+        userMsg("Q1"),
+        assistantMsg("A1"),
+        userMsg("Q2"),
+        assistantMsg("A2"),
+      ]),
+      cursor: await manager.loadCursor(sid),
+      options: {},
+      nowMs: 1_000,
+    });
+    const event = makeEvent(sid, [
+      userMsg("<conversation-checkpoint>S"),
+      userMsg("Q3"),
+    ]);
+    const next = await projectOpenCodeContext({
+      session,
+      event,
+      cursor: { ...first.cursor, compactionPending: true },
+      options: {},
+      nowMs: 2_000,
+      converterVersion: 2,
+    });
+    expect(next.cursor.turnSeqFloor).toBe(4);
+    expect(next.cursor.activeTaskStartIndex).toBe(0);
+    expect(JSON.stringify(event.messages)).toContain("Q3");
+    const texts = [...session.state.turns.values()].map((t) =>
+      t.turnGroup.kind === "tool_exchange"
+        ? ""
+        : t.turnGroup.content.map((b) => b.text).join("\n"),
+    );
+    expect(texts.slice(4)).toEqual(["<conversation-checkpoint>S", "Q3"]);
+  });
+});
+
+describe("converter adoption on the close and pre-compaction paths", () => {
+  test("a close that adopts another converter's log keeps the era cut and writes the running version", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "adoption-on-close";
+    await host.runCommand(sid, "plan Adopt old logs.");
+    await context(sid, [userMsg("Q1"), assistantMsg("A1")]);
+    host.storage.set(`cairn:cursor:${sid}`, {
+      ...cursorOf(host, sid),
+      converterVersion: 7,
+    });
+    const ref1 = await close(sid, "task 1 done");
+    const cursor = cursorOf(host, sid);
+    expect(cursor.turnSeqFloor).toBe(2);
+    expect("converterVersion" in cursor).toBe(false);
+    const sent = await context(sid, [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q2"),
+    ]);
+    expect(sent).not.toContain('"A1"');
+    expect(await restore(sid, ref1)).toContain("A1");
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q1", "A1", "Q2"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("a pre-compaction sync that adopts another converter's log keeps the era cut", async () => {
+    const { host, context, compact } = await setup();
+    const sid = "adoption-on-compaction";
+    await host.runCommand(sid, "plan Adopt old logs.");
+    await context(sid, [userMsg("Q1"), assistantMsg("A1")]);
+    host.storage.set(`cairn:cursor:${sid}`, {
+      ...cursorOf(host, sid),
+      converterVersion: 7,
+    });
+    await compact(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")]);
+    const cursor = cursorOf(host, sid);
+    expect(cursor.turnSeqFloor).toBe(2);
+    expect("converterVersion" in cursor).toBe(false);
+    expect(cursor.compactionPending).toBe(true);
+    expect(countOf(recordedTexts(host, sid), "Q2")).toBe(1);
+  });
+});

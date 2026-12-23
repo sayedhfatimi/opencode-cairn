@@ -36,7 +36,7 @@ import {
 } from "./config.js";
 import {
   collectEraTurns,
-  reconcileFrom,
+  compareTurns,
   sameContent,
   skipClosedReply,
   syncHostHistory,
@@ -58,6 +58,7 @@ import {
   type InheritedParentContext,
   OPENCODE_CONVERTER_VERSION,
   type OpenCodeSessionCursor,
+  withConverterVersion,
   withoutNudgeAnchor,
 } from "./types.js";
 import { hasZone23Content } from "./zone-render.js";
@@ -236,7 +237,7 @@ function transcriptCandidatesToArchive(
   if (start === -1) {
     return candidates;
   }
-  const r = reconcileFrom(turns, candidates, start);
+  const r = compareTurns(turns, candidates, start);
   if (r.outcome === "diverged") {
     return candidates.slice(start + (r.divergedAt ?? 0));
   }
@@ -769,7 +770,10 @@ export class CairnSessionManager {
       syncEndIndex,
       syncedMessageCount: synced.syncedMessageCount,
       nextTurnSeq: synced.nextTurnSeq,
-      ...(synced.eraChanged ? { turnSeqFloor: synced.turnSeqFloor } : {}),
+      // A new era, or another converter's log adopted behind an era cut.
+      ...(synced.turnSeqFloor !== (cursor.turnSeqFloor ?? 0)
+        ? { turnSeqFloor: synced.turnSeqFloor }
+        : {}),
     };
   }
 
@@ -1031,7 +1035,10 @@ export class CairnSessionManager {
       );
     }
     await this.saveCursor(sessionID, {
-      ...withoutNudgeAnchor(cursor),
+      ...withConverterVersion(
+        withoutNudgeAnchor(cursor),
+        OPENCODE_CONVERTER_VERSION,
+      ),
       nextTurnSeq,
       activeTaskStartIndex: nextStart,
       syncedMessageCount: isAutonomous
@@ -1122,7 +1129,15 @@ export class CairnSessionManager {
               activeTaskStartIndex: synced.activeTaskStartIndex,
               nextTurnSeq: synced.nextTurnSeq,
             }
-          : { ...cursor, nextTurnSeq: synced.nextTurnSeq };
+          : {
+              ...cursor,
+              nextTurnSeq: synced.nextTurnSeq,
+              // Another converter's log adopted behind an era cut.
+              ...(synced.turnSeqFloor !== (cursor.turnSeqFloor ?? 0)
+                ? { turnSeqFloor: synced.turnSeqFloor }
+                : {}),
+            };
+      next = withConverterVersion(next, OPENCODE_CONVERTER_VERSION);
     }
     await this.saveCursor(sessionID, { ...next, compactionPending: true });
   }
