@@ -195,6 +195,15 @@ export class CairnSessionManager {
     readonly SessionRequestMessage[]
   >();
   private readonly parentIdCache = new Map<string, string | null>();
+  /**
+   * The observed transcript (by reference) each session's last model close ran against. A
+   * context hook replaces the observed list, so the same reference means the same in-flight
+   * assistant message: the one whose close opened the active task.
+   */
+  private readonly modelCloseObserved = new Map<
+    string,
+    readonly SessionRequestMessage[]
+  >();
   /** Catalog context window per model id (null: not in the catalog); failures are not kept. */
   private readonly contextWindowCache = new Map<string, number | null>();
   /**
@@ -683,6 +692,15 @@ export class CairnSessionManager {
     const cursor = await this.loadCursor(sessionID);
     const observed = this.observedMessages.get(sessionID);
     const isAutonomous = isModelAuthored(params.actor);
+    if (
+      isAutonomous &&
+      observed !== undefined &&
+      this.modelCloseObserved.get(sessionID) === observed
+    ) {
+      throw new Error(
+        "this assistant message already closed a task, so the active task started with it; only one cairn_close_task or cairn_abandon_task per message. Close the active task in a later message once its work is done.",
+      );
+    }
 
     // For model-invoked mid-turn close, `observed` contains every message sent to the
     // model right before it emitted `A_call(cairn_close_task)`.
@@ -732,6 +750,14 @@ export class CairnSessionManager {
         ? snapToAtomicBoundary(observed, synced.syncEndIndex)
         : knownCount;
 
+    if (isAutonomous && observed !== undefined) {
+      setBoundedLru(
+        this.modelCloseObserved,
+        sessionID,
+        observed,
+        this.maxCachedSessions,
+      );
+    }
     await this.saveCursor(sessionID, {
       ...withoutNudgeAnchor(cursor),
       nextTurnSeq,
@@ -765,6 +791,7 @@ export class CairnSessionManager {
   async resetSession(sessionID: string): Promise<void> {
     this.sessions.delete(sessionID);
     this.observedMessages.delete(sessionID);
+    this.modelCloseObserved.delete(sessionID);
     this.childInheritance.delete(sessionID);
     await this.store.clearSession(toCairnSessionId(sessionID), sessionID);
   }
@@ -851,5 +878,6 @@ export class CairnSessionManager {
     this.parentIdCache.clear();
     this.contextWindowCache.clear();
     this.childInheritance.clear();
+    this.modelCloseObserved.clear();
   }
 }

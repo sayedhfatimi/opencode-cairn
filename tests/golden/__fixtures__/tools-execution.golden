@@ -129,7 +129,7 @@
   },
   {
     "step": "cairn_close_task {\"stubLine\":\"Reversible close\"}",
-    "output": "Task completed (stub-mywpiww0-11-0zik0zj, ref: cairn://oc-gold-tools/task-mywpiww0-x-0zik0zj, promoted 0 pin(s), pruned 3 message(s)). Active task is now task-mywpiww0-12-0zik0zj."
+    "output": "Error: this assistant message already closed a task, so the active task started with it; only one cairn_close_task or cairn_abandon_task per message. Close the active task in a later message once its work is done."
   },
   {
     "step": "cairn_close_task {\"stubLine\":\"Human close\"}",
