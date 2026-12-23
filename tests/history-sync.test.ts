@@ -4,6 +4,7 @@ import type {
   SessionRequestMessage,
 } from "@opencode/plugin/promise/session";
 import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
+import { syncHostHistory } from "../src/history-sync.js";
 import { createCairnPlugin } from "../src/plugin.js";
 import { projectOpenCodeContext } from "../src/projector.js";
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
@@ -417,8 +418,8 @@ describe("compaction (R4-03)", () => {
     }
   });
 
-  test("a user message that survives at the start of the compacted list is adopted, not recorded again", async () => {
-    const { host, context, compact } = await setup();
+  test("a user message that survives at the start of the compacted list is archived once (its old copy withdrawn)", async () => {
+    const { host, context, close, restore, compact } = await setup();
     const sid = "compaction-survivor";
     await host.runCommand(sid, "plan Survive compaction.");
     await context(sid, [userMsg("Q1"), assistantMsg("A1")]);
@@ -427,11 +428,40 @@ describe("compaction (R4-03)", () => {
     const compacted = [userMsg("Q2"), userMsg("<conversation-checkpoint>S")];
     await context(sid, compacted);
     await context(sid, [...compacted, assistantMsg("A2")]);
-    const texts = recordedTexts(host, sid);
+    expect(withdrawnIds(host, sid)).toHaveLength(1);
+    const archive = await restore(sid, await close(sid, "done"));
     for (const text of ["Q1", "A1", "Q2", "<conversation-checkpoint>S", "A2"]) {
-      expect(countOf(texts, text)).toBe(1);
+      expect(occurrences(archive, text)).toBe(1);
     }
-    expect(withdrawnIds(host, sid)).toHaveLength(0);
+  });
+
+  test("a survivor at the start keeps one index space: later hooks anchor and record without reverting", async () => {
+    const { host, context, close, restore, compact } = await setup();
+    const sid = "compaction-survivor-index-space";
+    await host.runCommand(sid, "plan Survive compaction.");
+    const before = [
+      userMsg("Q0"),
+      assistantMsg("A0"),
+      userMsg("Q1"),
+      assistantMsg("A1"),
+    ];
+    await context(sid, before);
+    // The pre-compaction sync records Q2 at index 4; OpenCode keeps it first.
+    await compact(sid, [...before, userMsg("Q2")]);
+    const compacted = [userMsg("Q2"), userMsg("<conversation-checkpoint>S")];
+    await context(sid, compacted);
+    const withTool = [
+      ...compacted,
+      assistantToolCallMsg("c1", "read", { path: "a" }),
+      toolResultMsg("c1", "read", "F"),
+    ];
+    await context(sid, withTool);
+    await context(sid, [...withTool, assistantMsg("A2"), userMsg("Q3")]);
+    expect(withdrawnIds(host, sid)).toHaveLength(1);
+    const archive = await restore(sid, await close(sid, "done"));
+    for (const text of ["Q2", "<conversation-checkpoint>S", "A2", "Q3"]) {
+      expect(occurrences(archive, text)).toBe(1);
+    }
   });
 });
 
@@ -1063,7 +1093,7 @@ describe("history sync review round 2", () => {
     expect(await restore(sid, ref2)).toContain("A1C");
   });
 
-  test("a human close withdraws nothing, even an adopted post-compaction turn with an old-era index", async () => {
+  test("a human close withdraws nothing, even after a compaction a survivor came through", async () => {
     const { host, context, close, restore, compact } = await setup();
     const sid = "human-close-adopted";
     await host.runCommand(sid, "plan Survive compaction.");
@@ -1083,9 +1113,10 @@ describe("history sync review round 2", () => {
     ]);
     const compacted = [userMsg("Q2"), userMsg("<conversation-checkpoint>S")];
     await context(sid, compacted);
+    const withdrawnBefore = withdrawnIds(host, sid).length;
     const ref = await close(sid, "done");
-    expect(withdrawnIds(host, sid)).toHaveLength(0);
-    expect(await restore(sid, ref)).toContain("Q2");
+    expect(withdrawnIds(host, sid)).toHaveLength(withdrawnBefore);
+    expect(occurrences(await restore(sid, ref), "Q2")).toBe(1);
   });
 
   test("drift: an earlier plugin tagging the latest user message on every request is not a revert", async () => {
@@ -1627,5 +1658,79 @@ describe("history sync review round 4: compaction resolution", () => {
     await close(sid, "task 1 done");
     await compact(sid, [assistantMsg("ORPHAN")]);
     expect(countOf(recordedTexts(host, sid), "ORPHAN")).toBe(0);
+  });
+});
+
+describe("history sync final round", () => {
+  test("a lost compaction-hook cursor write after a one-message task: the compacted list is a new era, the checkpoint recorded and shown", async () => {
+    quietWarnings();
+    const { host, context, close, compact } = await setup();
+    const sid = "final-lost-flag";
+    await host.runCommand(sid, "plan Survive compaction.");
+    await context(sid, [userMsg("P")]);
+    await close(sid, "task 1 done");
+    const list = [
+      userMsg("P"),
+      userMsg("U1"),
+      assistantMsg("A1"),
+      userMsg("U2"),
+      assistantMsg("A2"),
+    ];
+    await context(sid, list);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    await compact(sid, list);
+    failing.on = false;
+    const sent = await context(sid, [
+      userMsg("<conversation-checkpoint>S"),
+      userMsg("U3"),
+    ]);
+    expect(sent).toContain("<conversation-checkpoint>S");
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+    expect(cursorOf(host, sid).turnSeqFloor ?? 0).toBeGreaterThan(0);
+    expect(
+      countOf(recordedTexts(host, sid), "<conversation-checkpoint>S"),
+    ).toBe(1);
+  });
+
+  test("the recovery cut after a lost compaction-resolution write is reported as a new era", async () => {
+    const { storage } = createMemoryStorage();
+    const manager = new CairnSessionManager({
+      store: new OpenCodeStorageSessionStore(storage),
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+    });
+    const sid = "final-recovery-cut";
+    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-5-5");
+    await session.updatePlan("Survive compaction.", "Plan");
+    const first = await projectOpenCodeContext({
+      session,
+      event: makeEvent(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")]),
+      cursor: await manager.loadCursor(sid),
+      options: {},
+      nowMs: 1_000,
+    });
+    const pending = { ...first.cursor, compactionPending: true as const };
+    const compacted = [userMsg("<conversation-checkpoint>S"), userMsg("Q3")];
+    // The hook that resolves it records the new era; its cursor write is lost.
+    await projectOpenCodeContext({
+      session,
+      event: makeEvent(sid, compacted),
+      cursor: pending,
+      options: {},
+      nowMs: 2_000,
+    });
+    const sync = await syncHostHistory({
+      session,
+      visible: [...compacted, assistantMsg("A3")],
+      cursor: pending,
+      nowMs: 3_000,
+      resolveCompaction: true,
+      advanceFallback: "keep",
+      converterVersion: undefined,
+    });
+    expect(sync.eraChanged).toBe(true);
+    expect(sync.turnSeqFloor).toBe(3);
+    expect(sync.recordedCount).toBe(1);
   });
 });

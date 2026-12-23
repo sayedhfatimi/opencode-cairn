@@ -93,7 +93,7 @@ export const HISTORY_COMPARISON: ReconcileOptions = {
 const STRICT_COMPARISON: ReconcileOptions = { looseShape: true };
 
 /** Position of the first candidate starting at or after message `msgIndex`. */
-export function positionAt(
+function positionAt(
   candidates: readonly OpenCodeTurnCandidate[],
   msgIndex: number,
 ): number {
@@ -135,7 +135,7 @@ export function skipClosedReply(
  * the last user message; snapped to an atomic boundary. Null when `visible` has no user
  * message.
  */
-export function pendingAdvanceTarget(
+function pendingAdvanceTarget(
   visible: readonly SessionRequestMessage[],
   cursor: OpenCodeSessionCursor,
 ): number | null {
@@ -321,8 +321,9 @@ export interface SyncHostHistoryResult {
 /**
  * Reconciles OpenCode's visible list with the current era's recorded turns and records
  * what is new (see the module comment). Turns are compared as `HISTORY_COMPARISON` says
- * (drift is not a divergence). The active task is found in the list by its first recorded turn and
- * compared from there; only when it is not in view are the closed tasks compared. Rules:
+ * (drift is not a divergence). The active task is found in the list by its first recorded
+ * turn and compared from there; only when it is not in view are the closed tasks
+ * compared. Rules:
  * - every turn matches: record the candidates after the last matched one;
  * - the list is a prefix of the recorded turns: record nothing (a cleared revert matches
  *   again later);
@@ -333,7 +334,8 @@ export interface SyncHostHistoryResult {
  *   still starts with the era's earliest recorded turn and holds its latest one; applied
  *   means a new era (see `newEra`); a hook that already resolved it but lost its cursor
  *   write is recognised by the turns it recorded after the index reset;
- * - a divergence at 0 (other than a lone first prompt retyped in place): a new era. The
+ * - a divergence at 0, or at the active task's first turn with nothing the era recorded
+ *   before it (other than a lone first prompt retyped in place): a new era. The
  *   turn floor is raised, indices restart and the whole list is recorded into the active
  *   task;
  * - a stored converter version that differs from the running one: the log is adopted
@@ -382,37 +384,30 @@ export async function syncHostHistory(
   });
 
   /**
-   * A new era: the floor is raised and the whole list recorded into the active task.
-   * With a compaction pending, the old era's last turns that the pre-compaction sync
-   * recorded and OpenCode kept are recorded once: kept at the list's start, they are
-   * adopted (the floor goes just before them); kept after a leading checkpoint (OpenCode's
-   * order), their old copies are withdrawn and they are recorded again in order.
+   * A new era: the floor is raised and the whole list recorded into the active task, so
+   * each era has one index space. With a compaction pending, the old era's last turns that
+   * the pre-compaction sync recorded and OpenCode kept (at the list's start or after a
+   * leading checkpoint) have their old copies withdrawn, so each is archived once.
    */
   const newEra = async (
     oldEra: readonly EraTurn[],
   ): Promise<SyncHostHistoryResult> => {
-    let newFloor = nextTurnSeq;
-    let from = 0;
+    const floor = nextTurnSeq;
     if (compactionPending) {
       const tail = preCompactionTail(oldEra, cursor);
-      const leading = survivingCount(tail, candidates, 0);
-      const first = tail[tail.length - leading];
-      if (leading > 0 && first !== undefined) {
-        newFloor = first.turnSeq - 1;
-        from = leading;
-      } else {
-        const afterCheckpoint = survivingCount(tail, candidates, 1);
-        const kept = tail
-          .slice(tail.length - afterCheckpoint)
-          .filter((t) => t.taskId === state.activeTaskId)
-          .map((t) => t.turnId);
-        if (kept.length > 0) {
-          await session.withdrawTurns(kept);
-        }
+      const survived =
+        survivingCount(tail, candidates, 0) ||
+        survivingCount(tail, candidates, 1);
+      const kept = tail
+        .slice(tail.length - survived)
+        .filter((t) => t.taskId === state.activeTaskId)
+        .map((t) => t.turnId);
+      if (kept.length > 0) {
+        await session.withdrawTurns(kept);
       }
     }
-    await recordFrom(from);
-    return result(0, { eraChanged: true, turnSeqFloor: newFloor });
+    await recordFrom(0);
+    return result(0, { eraChanged: true, turnSeqFloor: floor });
   };
 
   if (cursor.converterVersion !== params.converterVersion) {
@@ -494,7 +489,12 @@ export async function syncHostHistory(
     activeTaskStartIndex: number,
     extra?: Pick<SyncHostHistoryResult, "revertedAt">,
   ): SyncHostHistoryResult =>
-    result(activeTaskStartIndex, { ...extra, turnSeqFloor: floor });
+    result(activeTaskStartIndex, {
+      ...extra,
+      turnSeqFloor: floor,
+      // The recovery cut started a new era too (the old era's nudge anchor goes).
+      eraChanged: floor !== turnSeqFloor,
+    });
 
   /** Withdraws the active task's turns from `activeLocal` and records from `pos`. */
   const revert = async (
@@ -548,22 +548,34 @@ export async function syncHostHistory(
       return resultInEra(boundary);
     }
     const at = anchor + cmp.matched;
-    // At the very start, only a retyped (or rewritten) single prompt is a revert. (If the
-    // compaction hook failed before saving its flag, a lone pre-compaction prompt is then
-    // withdrawn and the compacted list recorded from 0: the archive keeps it out once.)
+    // The active task's turns all have an index, so the recorded turn at the divergence
+    // is its `matched`-th.
+    const local = cmp.matched;
+    // Diverging at the active task's first turn with nothing the era recorded before it
+    // (a list that starts afresh, e.g. a compaction whose flag was lost): unsure, so a new
+    // era. At the very start, a retyped (or rewritten) lone prompt is still a revert. (If
+    // the compaction hook failed before saving its flag, that lone pre-compaction prompt is
+    // then withdrawn and the compacted list recorded: the archive keeps it once.)
     const lonePrompt =
       active.length === 1 && first.turnGroup.kind === "user_turn";
-    if (at === 0 && !lonePrompt) {
+    const freshBefore =
+      local === 0 &&
+      candidates
+        .slice(0, at)
+        .every(
+          (c) =>
+            !era.some((t) =>
+              turnGroupsEquivalent(
+                t.turnGroup,
+                c.turnGroup,
+                HISTORY_COMPARISON,
+              ),
+            ),
+        );
+    if (freshBefore && !(at === 0 && lonePrompt)) {
       return newEra(era);
     }
-    return revert(
-      at,
-      Math.max(
-        0,
-        active.findIndex((t) => t.turnId === cmp.withdrawable[0]),
-      ),
-      boundary,
-    );
+    return revert(at, local, boundary);
   }
 
   // No active turn in view: compare the closed tasks in order.
