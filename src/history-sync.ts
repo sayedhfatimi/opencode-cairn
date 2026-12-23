@@ -185,14 +185,14 @@ export function skipClosedReply(
 
 /**
  * Where the task opened by a human close starts in `visible`: the first user message at
- * or after `lastObservedMessageCount` (`forward`), or, when nothing was observed (or none
- * is there), the last user message; snapped to an atomic boundary. Null when `visible`
- * has no user message.
+ * or after `lastObservedMessageCount`, or, when nothing was observed (or none is there),
+ * the last user message; snapped to an atomic boundary. Null when `visible` has no user
+ * message.
  */
 export function pendingAdvanceTarget(
   visible: readonly SessionRequestMessage[],
   cursor: OpenCodeSessionCursor,
-): { readonly index: number; readonly forward: boolean } | null {
+): number | null {
   if (cursor.lastObservedMessageCount > 0) {
     const searchFrom = Math.min(
       cursor.lastObservedMessageCount,
@@ -200,13 +200,13 @@ export function pendingAdvanceTarget(
     );
     for (let idx = searchFrom; idx < visible.length; idx += 1) {
       if (visible[idx]?.role === "user") {
-        return { index: snapToAtomicBoundary(visible, idx), forward: true };
+        return snapToAtomicBoundary(visible, idx);
       }
     }
   }
   for (let idx = visible.length - 1; idx >= 0; idx -= 1) {
     if (visible[idx]?.role === "user") {
-      return { index: snapToAtomicBoundary(visible, idx), forward: false };
+      return snapToAtomicBoundary(visible, idx);
     }
   }
   return null;
@@ -215,27 +215,23 @@ export function pendingAdvanceTarget(
 /**
  * The active task's start from the cursor: its stored boundary, or with a pending boundary
  * advance its target (with no user message in view: the stored boundary for `"keep"`, the
- * end of the list for `"end"`), snapped to an atomic boundary. `deliberate` is false when
- * the target is only the last user message (nothing found past what the close observed),
- * which may lie inside the closed task.
+ * end of the list for `"end"`), snapped to an atomic boundary.
  */
 function cursorBoundary(
   visible: readonly SessionRequestMessage[],
   cursor: OpenCodeSessionCursor,
   advanceFallback: "keep" | "end",
-): { readonly index: number; readonly deliberate: boolean } {
+): number {
   let index = Math.min(cursor.activeTaskStartIndex, visible.length);
-  let deliberate = true;
   if (cursor.pendingBoundaryAdvance === true) {
     const target = pendingAdvanceTarget(visible, cursor);
     if (target !== null) {
-      index = target.index;
-      deliberate = target.forward;
+      index = target;
     } else if (advanceFallback === "end") {
       index = visible.length;
     }
   }
-  return { index: snapToAtomicBoundary(visible, index), deliberate };
+  return snapToAtomicBoundary(visible, index);
 }
 
 /**
@@ -406,8 +402,7 @@ export async function syncHostHistory(
   );
   let nextTurnSeq = Math.max(cursor.nextTurnSeq ?? 0, state.turns.size);
   const turnSeqFloor = cursor.turnSeqFloor ?? 0;
-  const cursorStart = cursorBoundary(visible, cursor, params.advanceFallback);
-  const fromCursor = cursorStart.index;
+  const fromCursor = cursorBoundary(visible, cursor, params.advanceFallback);
   let recordedCount = 0;
 
   const recordFrom = async (pos: number, end = candidates.length) => {
@@ -454,11 +449,13 @@ export async function syncHostHistory(
   const compactionPending =
     params.resolveCompaction && cursor.compactionPending === true;
   // The cursor's boundary is stale (a lost close-cursor write) only when it still points
-  // at or before the newest closed task's start; past it, the close (or a revert across
-  // it) set it on purpose: a model close keeps its prompt for the next task.
+  // at or before the newest closed task's start. Past it, a model close (keeping its
+  // prompt for the next task) or a revert across a close set it on purpose. A pending
+  // advance (a human close keeps nothing) is never trusted past what the closed task
+  // recorded: its target is a guess where the stored transcript does not line up.
   const newestClosedStart = closed[closed.length - 1]?.turns[0]?.msgIndex;
   const trustCursor =
-    cursorStart.deliberate &&
+    cursor.pendingBoundaryAdvance !== true &&
     newestClosedStart !== undefined &&
     fromCursor > newestClosedStart;
 
@@ -535,9 +532,13 @@ export async function syncHostHistory(
   const boundary = trustCursor
     ? fromCursor
     : Math.max(fromCursor, spanEndBefore(candidates, pos));
-  const activeStart = trustCursor
-    ? positionAt(candidates, boundary)
-    : Math.max(pos, positionAt(candidates, boundary));
+  // With a compaction pending the active task is compared right after the closed ones
+  // (its stored start may lie past a compacted list's end).
+  const activeStart = compactionPending
+    ? pos
+    : trustCursor
+      ? positionAt(candidates, boundary)
+      : Math.max(pos, positionAt(candidates, boundary));
   let activeLocal = 0;
   let newFrom = candidates.length;
   let pendingTail = false;
@@ -549,7 +550,11 @@ export async function syncHostHistory(
     } else if (r.outcome === "shorter") {
       shorter = true;
     } else {
-      newFrom = activeStart + r.matched;
+      // Nothing before the active task's start is recorded into it.
+      newFrom = Math.max(
+        activeStart + r.matched,
+        positionAt(candidates, boundary),
+      );
       pendingTail = r.pendingTail;
     }
   }

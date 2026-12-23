@@ -330,6 +330,74 @@ describe("compaction (R4-03)", () => {
     expect(occurrences(archive, "A2")).toBe(1);
   });
 
+  test("compaction requested right after a human close but not applied: the closed task's unseen reply stays out of the next task", async () => {
+    const { host, context, compact } = await setup();
+    const sid = "compaction-after-close-not-applied";
+    await host.runCommand(sid, "plan Survive compaction.");
+    await context(sid, [userMsg("Q1")]);
+    await host.runCommand(sid, "close task 1 done");
+    const list = [userMsg("Q1"), assistantMsg("A1-UNSEEN"), userMsg("Q2")];
+    await compact(sid, list);
+    const sent = await context(sid, [
+      ...list,
+      assistantMsg("A2"),
+      userMsg("Q3"),
+    ]);
+    expect(sent).not.toContain("A1-UNSEEN");
+    const texts = recordedTexts(host, sid);
+    expect(countOf(texts, "A1-UNSEEN")).toBe(0);
+    for (const text of ["Q1", "Q2", "A2", "Q3"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("compaction applied while the cursor's boundary lies past the compacted list: still a new era", async () => {
+    const { storage } = createMemoryStorage();
+    const manager = new CairnSessionManager({
+      store: new OpenCodeStorageSessionStore(storage),
+      summarizer: new OpenCodeSummarizer(),
+      pluginOptions: {},
+    });
+    const sid = "compaction-boundary-past-end";
+    const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-5-5");
+    await session.updatePlan("Survive compaction.", "Plan");
+    const first = await projectOpenCodeContext({
+      session,
+      event: makeEvent(sid, [
+        userMsg("Q1"),
+        assistantMsg("A1"),
+        userMsg("Q2"),
+        assistantMsg("A2"),
+        userMsg("Q3"),
+      ]),
+      cursor: await manager.loadCursor(sid),
+      options: {},
+      nowMs: 1_000,
+    });
+    const next = await projectOpenCodeContext({
+      session,
+      event: makeEvent(sid, [
+        userMsg("<conversation-checkpoint>S"),
+        userMsg("Q4"),
+      ]),
+      cursor: {
+        ...first.cursor,
+        activeTaskStartIndex: 4,
+        compactionPending: true,
+      },
+      options: {},
+      nowMs: 2_000,
+    });
+    expect(next.cursor.turnSeqFloor).toBe(5);
+    expect(next.cursor.activeTaskStartIndex).toBe(0);
+    const texts = [...session.state.turns.values()].map((t) =>
+      t.turnGroup.kind === "tool_exchange"
+        ? ""
+        : t.turnGroup.content.map((b) => b.text).join("\n"),
+    );
+    expect(texts.slice(5)).toEqual(["<conversation-checkpoint>S", "Q4"]);
+  });
+
   test("a user message that survives the compaction is adopted, not recorded again", async () => {
     const { host, context, compact } = await setup();
     const sid = "compaction-survivor";
@@ -772,6 +840,40 @@ describe("OpenCode leftovers from the opencode-cairn#6 review", () => {
     ]);
     await host.runContext(event);
     expect(countOf(recordedTexts(host, sid), "Q1B")).toBe(1);
+  });
+
+  test("(a) a hook list longer than the stored transcript (a control marker) still keeps the closed task's prompt out of the next task", async () => {
+    const stored = [
+      { type: "user", text: "Q1" },
+      { type: "assistant", content: [{ type: "text", text: "A1" }] },
+      { type: "user", text: "Q1B" },
+    ];
+    const host = createFakeHost({ sessionContext: async () => stored });
+    const first = createCairnPlugin({ clock: new ManualClock(1_000) });
+    const disposeFirst = await first.setup(host.ctx);
+    const sid = "leftover-a-marker";
+    await host.runCommand(sid, "plan Keep history straight.");
+    await disposeFirst?.();
+    const second = createCairnPlugin({ clock: new ManualClock(2_000) });
+    const dispose = await second.setup(host.ctx);
+    disposers.push(async () => {
+      await dispose?.();
+    });
+    await host.runCommand(sid, "close task 1 done");
+    const marker = {
+      role: "system",
+      content: [{ type: "effort", value: "high" }],
+    } as unknown as SessionRequestMessage;
+    const event = host.makeContextEvent(sid, [
+      marker,
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q1B"),
+      assistantMsg("A1B"),
+    ]);
+    await host.runContext(event);
+    expect(countOf(recordedTexts(host, sid), "Q1B")).toBe(1);
+    expect(JSON.stringify(event.messages)).not.toContain("Q1B");
   });
 
   test("(b) restart–close–restart–close archives the host transcript once, and what is new after it", async () => {

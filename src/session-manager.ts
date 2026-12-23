@@ -1098,7 +1098,17 @@ export class CairnSessionManager {
             turnSeqFloor: synced.turnSeqFloor,
             pendingBoundaryAdvance: false,
           }
-        : { ...cursor, nextTurnSeq: synced.nextTurnSeq };
+        : synced.revertedAt !== null
+          ? {
+              // A revert: the boundary may have moved, and an anchor at or after it goes.
+              ...(cursor.nudgedMsgIndex !== undefined &&
+              cursor.nudgedMsgIndex >= synced.revertedAt
+                ? withoutNudgeAnchor(cursor)
+                : cursor),
+              activeTaskStartIndex: synced.activeTaskStartIndex,
+              nextTurnSeq: synced.nextTurnSeq,
+            }
+          : { ...cursor, nextTurnSeq: synced.nextTurnSeq };
     }
     await this.saveCursor(sessionID, { ...next, compactionPending: true });
   }
