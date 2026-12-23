@@ -13,8 +13,15 @@ import {
 import { formatOpenCodeTurnId, toCairnToolCallIdSegment } from "./ids.js";
 import { CAIRN_CONTROL_METADATA_KEY } from "./types.js";
 
+/**
+ * Text made only of `<background-result>` envelope(s): it opens with a start tag and ends
+ * with an end tag (whitespace aside). One or more adjacent blocks match this one-block
+ * form because a block's body may contain anything, so this accepts the same texts as
+ * `(?:<background-result…>[\s\S]*?</background-result>\s*)+` without its exponential
+ * backtracking on many adjacent blocks followed by other text.
+ */
 export const BACKGROUND_RESULT_RE =
-  /^\s*(?:<background-result(?:\s[^>]*)?>[\s\S]*?<\/background-result>\s*)+$/i;
+  /^\s*<background-result(?:\s[^>]*)?>[\s\S]*<\/background-result>\s*$/i;
 
 /** Returns true when an OpenCode `user` message consists solely of synthetic `<background-result>` envelope(s). */
 export function isOpenCodeBackgroundResultMessage(
