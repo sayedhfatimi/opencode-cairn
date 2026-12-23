@@ -37,6 +37,7 @@ import {
 import {
   collectEraTurns,
   compareTurns,
+  findRecordedTurn,
   sameContent,
   skipClosedReply,
   syncHostHistory,
@@ -224,22 +225,13 @@ function transcriptCandidatesToArchive(
   if (first === undefined) {
     return candidates;
   }
-  let start = candidates.findIndex(
-    (c) =>
-      c.msgIndex === first.msgIndex &&
-      sameContent(first.turnGroup, c.turnGroup),
-  );
-  if (start === -1) {
-    start = candidates.findIndex((c) =>
-      sameContent(first.turnGroup, c.turnGroup),
-    );
-  }
+  const start = findRecordedTurn(first, candidates);
   if (start === -1) {
     return candidates;
   }
   const r = compareTurns(turns, candidates, start);
   if (r.outcome === "diverged") {
-    return candidates.slice(start + (r.divergedAt ?? 0));
+    return candidates.slice(start + r.matched);
   }
   if (r.outcome === "shorter") {
     return [];

@@ -398,7 +398,26 @@ describe("compaction (R4-03)", () => {
     expect(texts.slice(5)).toEqual(["<conversation-checkpoint>S", "Q4"]);
   });
 
-  test("a user message that survives the compaction is adopted, not recorded again", async () => {
+  test("a user message that survives after the checkpoint (OpenCode's order) is archived once, with no churn after", async () => {
+    const { host, context, close, restore, compact } = await setup();
+    const sid = "compaction-survivor-after";
+    await host.runCommand(sid, "plan Survive compaction.");
+    await context(sid, [userMsg("Q1"), assistantMsg("A1")]);
+    await compact(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")]);
+    const compacted = [userMsg("<conversation-checkpoint>S"), userMsg("Q2")];
+    await context(sid, compacted);
+    await context(sid, [...compacted, assistantMsg("A2")]);
+    await context(sid, [...compacted, assistantMsg("A2"), userMsg("Q3")]);
+    // The old copy of Q2 is withdrawn once, when the new era records it in order.
+    expect(withdrawnIds(host, sid)).toHaveLength(1);
+    const archive = await restore(sid, await close(sid, "done"));
+    expect(occurrences(archive, "Q2")).toBe(1);
+    for (const text of ["<conversation-checkpoint>S", "A2", "Q3"]) {
+      expect(occurrences(archive, text)).toBe(1);
+    }
+  });
+
+  test("a user message that survives at the start of the compacted list is adopted, not recorded again", async () => {
     const { host, context, compact } = await setup();
     const sid = "compaction-survivor";
     await host.runCommand(sid, "plan Survive compaction.");
@@ -1436,5 +1455,177 @@ describe("converter adoption on the close and pre-compaction paths", () => {
     expect("converterVersion" in cursor).toBe(false);
     expect(cursor.compactionPending).toBe(true);
     expect(countOf(recordedTexts(host, sid), "Q2")).toBe(1);
+  });
+});
+
+describe("history sync review round 4: compaction resolution", () => {
+  test("(a) a compacted list whose survivor matches the active task's first turn is a new era, not a shorter list", async () => {
+    const { host, context, close, compact } = await setup();
+    const sid = "round4-a";
+    await host.runCommand(sid, "plan Survive compaction.");
+    await context(sid, [userMsg("Q0"), assistantMsg("A0")]);
+    await close(sid, "task 1 done");
+    const head = [userMsg("Q0"), assistantMsg("A0")];
+    const task2 = [userMsg("continue"), assistantMsg("B1"), userMsg("Q3")];
+    await context(sid, [...head, ...task2]);
+    await compact(sid, [...head, ...task2, assistantMsg("B3")]);
+    const compacted = [
+      userMsg("<conversation-checkpoint>S1"),
+      userMsg("continue"),
+    ];
+    const sent = await context(sid, compacted);
+    expect(sent).toContain("S1");
+    expect(cursorOf(host, sid).turnSeqFloor).toBeGreaterThan(0);
+    await context(sid, [...compacted, assistantMsg("C1"), userMsg("Q4")]);
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+    const texts = recordedTexts(host, sid);
+    for (const text of [
+      "<conversation-checkpoint>S1",
+      "B1",
+      "Q3",
+      "B3",
+      "C1",
+      "Q4",
+    ]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("(b) two compactions, each followed by the same prompt: two new eras, nothing withdrawn", async () => {
+    const { host, context, compact } = await setup();
+    const sid = "round4-b";
+    await host.runCommand(sid, "plan Survive compaction.");
+    const before = [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")];
+    await context(sid, before);
+    await compact(sid, [...before, assistantMsg("A2")]);
+    const era1 = [userMsg("<conversation-checkpoint>S1"), userMsg("continue")];
+    await context(sid, era1);
+    const floor1 = cursorOf(host, sid).turnSeqFloor ?? 0;
+    expect(floor1).toBeGreaterThan(0);
+    await context(sid, [...era1, assistantMsg("A3"), userMsg("Q4")]);
+    await compact(sid, [
+      ...era1,
+      assistantMsg("A3"),
+      userMsg("Q4"),
+      assistantMsg("A4"),
+    ]);
+    const era2 = [userMsg("<conversation-checkpoint>S2"), userMsg("continue")];
+    const sent = await context(sid, era2);
+    expect(sent).toContain("S2");
+    expect(cursorOf(host, sid).turnSeqFloor ?? 0).toBeGreaterThan(floor1);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["<conversation-checkpoint>S2", "A3", "A4"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+  });
+
+  test("(c) a model close on the first prompt, then a compaction: the checkpoint is a new era and shown", async () => {
+    const { host, context, compact } = await setup({
+      controllerMode: "autonomous",
+    });
+    const sid = "round4-c";
+    await host.runCommand(sid, "plan Survive compaction.");
+    const msgs = [userMsg("Q0"), assistantMsg("A0"), userMsg("Q1")];
+    await context(sid, msgs);
+    const out = await host.runTool(sid, "cairn_close_task", {
+      stubLine: "task 0 done",
+    });
+    await compact(sid, [
+      ...msgs,
+      assistantToolCallMsg("k1", "cairn_close_task", {
+        stubLine: "task 0 done",
+      }),
+      toolResultMsg("k1", "cairn_close_task", out),
+    ]);
+    const sent = await context(sid, [
+      userMsg("<conversation-checkpoint>S1"),
+      userMsg("Q1"),
+    ]);
+    expect(sent).toContain("S1");
+    expect(cursorOf(host, sid).turnSeqFloor ?? 0).toBeGreaterThan(0);
+    expect(
+      countOf(recordedTexts(host, sid), "<conversation-checkpoint>S1"),
+    ).toBe(1);
+  });
+
+  test("a lost cursor write on the hook that resolved a compaction: the next hook records nothing twice", async () => {
+    quietWarnings();
+    const { host, context, compact } = await setup();
+    const sid = "round4-lost-resolution";
+    await host.runCommand(sid, "plan Survive compaction.");
+    const before = [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")];
+    await context(sid, before);
+    await compact(sid, [...before, assistantMsg("A2")]);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    const compacted = [userMsg("<conversation-checkpoint>S"), userMsg("Q3")];
+    await context(sid, compacted);
+    failing.on = false;
+    await context(sid, [...compacted, assistantMsg("A3"), userMsg("Q4")]);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["<conversation-checkpoint>S", "Q3", "A3", "Q4"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+    expect(withdrawnIds(host, sid)).toHaveLength(0);
+    expect(cursorOf(host, sid).compactionPending).toBeUndefined();
+  });
+
+  test("a revert across a close whose new prompt repeats the active task's first prompt is not anchored inside the closed task", async () => {
+    const { host, context, close } = await setup();
+    const sid = "round4-repeated-prompt";
+    await host.runCommand(sid, "plan Keep history straight.");
+    const task1 = [
+      userMsg("continue"),
+      assistantMsg("A1"),
+      userMsg("Q1B"),
+      assistantMsg("A1B"),
+    ];
+    await context(sid, task1);
+    await close(sid, "task 1 done");
+    await context(sid, [...task1, userMsg("continue"), assistantMsg("B1")]);
+    // Revert to before Q1B (inside the closed task) and type something new.
+    const sent = await context(sid, [
+      userMsg("continue"),
+      assistantMsg("A1"),
+      userMsg("X"),
+    ]);
+    expect(sent).toContain("X");
+    expect(sent).not.toContain('"A1"');
+    expect(cursorOf(host, sid).activeTaskStartIndex).toBe(2);
+    expect(countOf(recordedTexts(host, sid), "A1")).toBe(1);
+  });
+
+  test("right after a human close, a revert into the closed task records the new prompt as the next task's start", async () => {
+    const { host, context, close } = await setup();
+    const sid = "round4-revert-empty-active";
+    await host.runCommand(sid, "plan Keep history straight.");
+    await context(sid, [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q1B"),
+      assistantMsg("A1B"),
+    ]);
+    await close(sid, "task 1 done");
+    const sent = await context(sid, [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q1C"),
+    ]);
+    expect(sent).toContain("Q1C");
+    expect(sent).not.toContain('"A1"');
+    expect(cursorOf(host, sid).activeTaskStartIndex).toBe(2);
+    expect(countOf(recordedTexts(host, sid), "Q1C")).toBe(1);
+    expect(countOf(recordedTexts(host, sid), "A1")).toBe(1);
+  });
+
+  test("a compaction right after a human close with no user message in view records nothing into the next task", async () => {
+    const { host, context, close, compact } = await setup();
+    const sid = "round4-no-user-in-view";
+    await host.runCommand(sid, "plan Survive compaction.");
+    await context(sid, [userMsg("Q1")]);
+    await close(sid, "task 1 done");
+    await compact(sid, [assistantMsg("ORPHAN")]);
+    expect(countOf(recordedTexts(host, sid), "ORPHAN")).toBe(0);
   });
 });
