@@ -13,9 +13,9 @@ import {
   type SessionInspection,
   type TextBlock,
 } from "@sayedhfatimi/cairn/core";
+import { syncHostHistory } from "./history-sync.js";
 import {
   classifyOpenCodeSyntheticTurn,
-  convertOpenCodeMessagesToTurns,
   estimateOpenCodeMessagesTokens,
   extractTextBlocks,
   isErrorToolResult,
@@ -23,9 +23,7 @@ import {
   isOpenCodeControlMarker,
   isRunningToolPart,
   openCodeModelId,
-  recordConvertedTurns,
   serializeToolResultValue,
-  snapToAtomicBoundary,
   syntheticUserMessage,
   withoutCairnControlMessages,
 } from "./opencode-messages.js";
@@ -41,10 +39,11 @@ import {
   type MaskedUserTurnEntry,
   pushUserTurnMask,
 } from "./stage1-masks.js";
-import type {
-  CairnPluginOptions,
-  InheritedParentContext,
-  OpenCodeSessionCursor,
+import {
+  type CairnPluginOptions,
+  type InheritedParentContext,
+  OPENCODE_CONVERTER_VERSION,
+  type OpenCodeSessionCursor,
 } from "./types.js";
 import {
   buildZone4Envelope,
@@ -72,10 +71,11 @@ const TASK_BOUNDARY_TEXT = "[Task boundary — previous task archived to Zone 3]
 function hasAnyCairnFeatures(
   session: ContextSession<RequestProjection>,
   cursor: OpenCodeSessionCursor,
+  activeTaskStartIndex: number,
 ): boolean {
   const snap = session.inspect();
   return (
-    cursor.activeTaskStartIndex > 0 ||
+    activeTaskStartIndex > 0 ||
     cursor.pendingBoundaryAdvance === true ||
     snap.coldCacheMode === "confirm" ||
     hasZone23Content(snap) ||
@@ -106,6 +106,8 @@ export interface ProjectContextParams {
   readonly inheritedParent?: InheritedParentContext | null;
   /** Defaults to `Date.now()`. */
   readonly nowMs?: number;
+  /** The running converter's version; defaults to `OPENCODE_CONVERTER_VERSION` (tests override it). */
+  readonly converterVersion?: number | undefined;
 }
 
 export async function projectOpenCodeContext(
@@ -116,66 +118,27 @@ export async function projectOpenCodeContext(
 
   const visibleMessages = withoutCairnControlMessages(event.messages);
 
-  // Detect OpenCode compaction or revert (message history shrank below our synced cursor)
-  const historyShrank =
-    visibleMessages.length < params.cursor.syncedMessageCount;
-  let activeTaskStartIndex = historyShrank
-    ? 0
-    : Math.min(params.cursor.activeTaskStartIndex, visibleMessages.length);
-  let syncedMessageCount = historyShrank
-    ? 0
-    : Math.min(params.cursor.syncedMessageCount, visibleMessages.length);
-  let nextTurnSeq = Math.max(
-    params.cursor.nextTurnSeq ?? 0,
-    session.state.turns.size,
-  );
-  const turnSeqFloor = historyShrank
-    ? nextTurnSeq
-    : (params.cursor.turnSeqFloor ?? 0);
-
-  if (params.cursor.pendingBoundaryAdvance === true && !historyShrank) {
-    // When cairn already observed prior turns (lastObservedMessageCount > 0), scan forward
-    // from lastObservedMessageCount past any closing assistant/tool/system messages to the
-    // first new user message of the next task (never slicing to []).
-    // When lastObservedMessageCount === 0 (e.g. cairn activated mid-session right before
-    // /cairn close, or right after compaction), scan backward from the end to the trailing
-    // user message so prior task history is properly pruned.
-    let boundary = -1;
-    if (params.cursor.lastObservedMessageCount > 0) {
-      const searchFrom = Math.min(
-        params.cursor.lastObservedMessageCount,
-        visibleMessages.length,
-      );
-      for (let idx = searchFrom; idx < visibleMessages.length; idx += 1) {
-        if (visibleMessages[idx]?.role === "user") {
-          boundary = idx;
-          break;
-        }
-      }
-    }
-    if (boundary === -1) {
-      for (let idx = visibleMessages.length - 1; idx >= 0; idx -= 1) {
-        if (visibleMessages[idx]?.role === "user") {
-          boundary = idx;
-          break;
-        }
-      }
-    }
-    if (boundary >= 0) {
-      activeTaskStartIndex = snapToAtomicBoundary(visibleMessages, boundary);
-    }
-    syncedMessageCount = Math.max(syncedMessageCount, activeTaskStartIndex);
-  }
-
-  const converted = convertOpenCodeMessagesToTurns(
-    visibleMessages,
-    syncedMessageCount,
+  // Reconcile OpenCode's list with the recorded turns and record what is new (a revert
+  // withdraws and re-records; a compaction starts a new era).
+  const sync = await syncHostHistory({
+    session,
+    visible: visibleMessages,
+    cursor: params.cursor,
     nowMs,
-    nextTurnSeq,
-  );
-  await recordConvertedTurns(session, converted.turns);
-  syncedMessageCount = converted.nextSyncedCount;
-  nextTurnSeq = converted.nextTurnSeq;
+    resolveCompaction: true,
+    advanceFallback: "keep",
+    converterVersion:
+      "converterVersion" in params
+        ? params.converterVersion
+        : OPENCODE_CONVERTER_VERSION,
+  });
+  const activeTaskStartIndex = sync.activeTaskStartIndex;
+  const { syncedMessageCount, nextTurnSeq, turnSeqFloor, eraChanged } = sync;
+  const revertedAt = sync.revertedAt;
+  const converterVersion =
+    "converterVersion" in params
+      ? params.converterVersion
+      : OPENCODE_CONVERTER_VERSION;
 
   const baseSystem = withoutCairnSystemParts(event.system);
 
@@ -187,14 +150,10 @@ export async function projectOpenCodeContext(
         })
       : [];
 
-  activeTaskStartIndex = snapToAtomicBoundary(
-    visibleMessages,
-    activeTaskStartIndex,
-  );
   const activeTaskId = session.state.activeTaskId;
   const autoMask = options.autoMask ?? true;
   const activeFeatures =
-    hasAnyCairnFeatures(session, params.cursor) ||
+    hasAnyCairnFeatures(session, params.cursor, activeTaskStartIndex) ||
     inheritedSystemParts.length > 0;
   const nudgeEnabled =
     session.state.controllerMode !== "human" &&
@@ -202,7 +161,7 @@ export async function projectOpenCodeContext(
 
   const carriedNudgeValid =
     nudgeEnabled &&
-    !historyShrank &&
+    !eraChanged &&
     params.cursor.pendingBoundaryAdvance !== true &&
     activeTaskId !== null &&
     params.cursor.nudgedTaskId === activeTaskId &&
@@ -210,6 +169,8 @@ export async function projectOpenCodeContext(
     params.cursor.nudgedMessage !== undefined &&
     params.cursor.nudgedMsgIndex >= activeTaskStartIndex &&
     params.cursor.nudgedMsgIndex < visibleMessages.length &&
+    // A revert drops an anchor at or after its divergence.
+    (revertedAt === null || params.cursor.nudgedMsgIndex < revertedAt) &&
     !(
       session.state.controllerMode === "reversible" &&
       params.cursor.nudgedMessage.includes("cairn_pin")
@@ -240,6 +201,7 @@ export async function projectOpenCodeContext(
     nudgedMessage !== undefined
       ? { nudgedTaskId, nudgedMsgIndex, nudgedMessage }
       : {}),
+    ...(converterVersion !== undefined ? { converterVersion } : {}),
   });
 
   const header: HarnessHeader = {
@@ -351,10 +313,15 @@ export async function projectOpenCodeContext(
       Math.floor(pressureAdvisory.nudgeThreshold * NUDGE_LIVE_SLICE_MIN_RATIO)
   ) {
     const tailIdx = visibleMessages.length - 1;
+    // Fresh: not shown before (past the last observed list, or at or after a revert).
     const isFreshTail =
-      historyShrank ||
+      eraChanged ||
       params.cursor.lastObservedMessageCount === 0 ||
-      tailIdx >= params.cursor.lastObservedMessageCount;
+      tailIdx >=
+        Math.min(
+          params.cursor.lastObservedMessageCount,
+          revertedAt ?? Number.POSITIVE_INFINITY,
+        );
     if (
       isFreshTail &&
       isNudgeableOpenCodeTail(visibleMessages, activeTaskStartIndex)

@@ -1,4 +1,5 @@
 import { describe, test } from "bun:test";
+import type { SessionCompaction } from "@opencode/plugin/promise/session";
 import {
   CairnSessionManager,
   OpenCodeStorageSessionStore,
@@ -308,8 +309,14 @@ describe("golden: model-visible Zone 2–4 projection text", () => {
 
   test("compaction hook renders Zones 2–3 with in-place pins and the compaction guard", async () => {
     const harness = await setupGoldenHost();
-    await buildRichSession(harness, "oc-gold-compact");
-    const event = await harness.host.runCompaction("oc-gold-compact");
+    const { allMessages } = await buildRichSession(harness, "oc-gold-compact");
+    // OpenCode compacts the list the last hook saw plus a reply no hook saw yet.
+    const event = await harness.host.runCompaction(
+      harness.host.makeContextEvent("oc-gold-compact", [
+        ...allMessages,
+        assistantMsg("Backoff is in place."),
+      ]) as unknown as SessionCompaction,
+    );
     harness.log.push({ step: "compaction event.system", output: event.system });
     harness.log.push({
       step: "cursor after compaction",

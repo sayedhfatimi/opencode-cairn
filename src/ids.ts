@@ -55,3 +55,13 @@ export function parseOpenCodeTurnId(
   }
   return { turnSeq, msgIndex };
 }
+
+const OPENCODE_CLOSE_FINAL_TURN_ID_RE = /^oc-t(\d+)-close-final$/;
+
+/** Parses an `oc-t<seq>-close-final` TurnId's sequence number; null for any other format. */
+export function parseCloseFinalTurnSeq(turnId: string): number | null {
+  const m = OPENCODE_CLOSE_FINAL_TURN_ID_RE.exec(turnId);
+  if (m === null || m[1] === undefined) return null;
+  const turnSeq = Number.parseInt(m[1], 10);
+  return Number.isSafeInteger(turnSeq) && turnSeq >= 0 ? turnSeq : null;
+}

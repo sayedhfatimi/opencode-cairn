@@ -73,12 +73,27 @@ export interface OpenCodeSessionCursor extends HarnessCursorBase {
   /** Monotonic turn sequence counter so TurnIds never collide after OpenCode compaction or revert. */
   readonly nextTurnSeq?: number;
   /**
-   * Minimum turn sequence (exclusive) for `user_turn` Stage-1 masks to remain eligible
-   * for message-index projection; raised whenever OpenCode compacts or shrinks history
-   * so pre-compaction masks can never alias fresh post-compaction messages at reused indices.
+   * Minimum turn sequence (exclusive) of the current era: turns at or below it were
+   * recorded from an earlier OpenCode list, so they are left out of history sync and of
+   * `user_turn` Stage-1 mask projection by message index. Raised when a new era begins
+   * (the hook after a compaction sees the compacted list), never on a revert, so
+   * pre-compaction masks can never alias fresh post-compaction messages at reused indices.
    */
   readonly turnSeqFloor?: number;
+  /**
+   * Set by the `compaction` hook: OpenCode was asked to compact, and the next `context`
+   * hook resolves it (a compacted list starts a new era; otherwise the flag is cleared).
+   */
+  readonly compactionPending?: true;
 }
+
+/**
+ * The message converter version this build records turns with; `undefined` is the
+ * converter in use since 0.8.3 (a cursor without `converterVersion` was written by it).
+ * A change to the converter's output sets a number here, so a log recorded by another
+ * converter is adopted (recording resumes at the cursor's count, nothing is withdrawn).
+ */
+export const OPENCODE_CONVERTER_VERSION: number | undefined = undefined;
 
 export const DEFAULT_OPENCODE_CURSOR: OpenCodeSessionCursor = {
   activeTaskStartIndex: 0,

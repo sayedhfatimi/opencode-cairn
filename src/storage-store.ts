@@ -157,6 +157,10 @@ export class OpenCodeStorageSessionStore implements SessionStore {
             nudgedMessage: record.nudgedMessage as string,
           }
         : {}),
+      ...(isNonNegativeInt(record.converterVersion)
+        ? { converterVersion: record.converterVersion }
+        : {}),
+      ...(record.compactionPending === true ? { compactionPending: true } : {}),
     };
   }
 

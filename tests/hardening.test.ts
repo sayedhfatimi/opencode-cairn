@@ -35,7 +35,7 @@ const makeEvent = (
 ): SessionContext => makeBaseEvent(sessionID, messages, "OpenCode System");
 
 describe("opencode-cairn audit hardening", () => {
-  test("history shrinkage (compaction/revert) resets cursor cleanly without Duplicate TurnId or empty event.messages", async () => {
+  test("a list that diverges at its start (OpenCode compacted) begins a new era: recorded once, floor raised, nothing withdrawn (R4-13)", async () => {
     const { storage } = createMemoryStorage();
     const store = new OpenCodeStorageSessionStore(storage);
     const clock = new ManualClock(1_000);
@@ -49,42 +49,62 @@ describe("opencode-cairn audit hardening", () => {
     const sid = "sess-compact-shrink";
     const session = await manager.getOrOpen(sid, "anthropic/claude-sonnet-5-5");
     await session.updatePlan("Survive OpenCode compaction", "Plan");
+    const project = async (messages: SessionRequestMessage[]) => {
+      const event = makeEvent(sid, messages);
+      const result = await projectOpenCodeContext({
+        session,
+        event,
+        cursor: await manager.loadCursor(sid),
+        options: {},
+        nowMs: clock.advance(1_000),
+      });
+      await manager.saveCursor(sid, result.cursor);
+      return { event, cursor: result.cursor };
+    };
+    const texts = () =>
+      [...session.state.turns.values()].map((t) =>
+        t.turnGroup.kind === "tool_exchange"
+          ? ""
+          : t.turnGroup.content.map((b) => b.text).join("\n"),
+      );
 
-    const preCompact = [
+    const r1 = await project([
       userMsg("Turn 1"),
       assistantMsg("Reply 1"),
       userMsg("Turn 2"),
       assistantMsg("Reply 2"),
       userMsg("Turn 3"),
-    ];
-    const ev1 = makeEvent(sid, preCompact);
-    const r1 = await projectOpenCodeContext({
-      session,
-      event: ev1,
-      cursor: await manager.loadCursor(sid),
-      options: {},
-      nowMs: clock.advance(1_000),
-    });
-    await manager.saveCursor(sid, r1.cursor);
+    ]);
+    expect(r1.cursor.nextTurnSeq).toBe(5);
 
-    // Simulate OpenCode compaction shrinking transcript from 5 msgs to 2 msgs
+    // OpenCode compacted the transcript from 5 messages to 2.
     const postCompact = [
       userMsg("[Compacted summary]"),
       userMsg("Continue task"),
     ];
-    const ev2 = makeEvent(sid, postCompact);
-    const r2 = await projectOpenCodeContext({
-      session,
-      event: ev2,
-      cursor: await manager.loadCursor(sid),
-      options: {},
-      nowMs: clock.advance(1_000),
-    });
-    await manager.saveCursor(sid, r2.cursor);
-
-    expect(ev2.messages.length).toBeGreaterThan(0);
+    const r2 = await project(postCompact);
+    expect(r2.event.messages.length).toBeGreaterThan(0);
     expect(r2.cursor.activeTaskStartIndex).toBe(0);
-    expect(r2.cursor.nextTurnSeq).toBeGreaterThan(r1.cursor.nextTurnSeq ?? 0);
+    expect(r2.cursor.turnSeqFloor).toBe(5);
+    expect(r2.cursor.nextTurnSeq).toBe(7);
+    expect(texts()).toEqual([
+      "Turn 1",
+      "Reply 1",
+      "Turn 2",
+      "Reply 2",
+      "Turn 3",
+      "[Compacted summary]",
+      "Continue task",
+    ]);
+    expect(
+      [...session.state.turns.values()].some((t) => t.withdrawn === true),
+    ).toBe(false);
+
+    // The same list again records nothing; the new era continues where it left off.
+    const r3 = await project(postCompact);
+    expect(r3.cursor.nextTurnSeq).toBe(7);
+    expect(r3.cursor.turnSeqFloor).toBe(5);
+    expect(session.state.turns.size).toBe(7);
   });
 
   test("closeAndAdvanceTask syncs trailing final assistant reply for lossless cairn_restore and warns on pending proposals", async () => {

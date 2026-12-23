@@ -140,8 +140,9 @@ async function handleContextEvent(
 }
 
 /**
- * The `compaction` hook: adds the session's Zones 2–3 (with in-place pins) and a guard to
- * the compaction prompt, then resets the cursor. Fails open like the context hook.
+ * The `compaction` hook: records what is about to be compacted and marks the compaction
+ * pending (the next `context` hook resolves it), then adds the session's Zones 2–3 (with
+ * in-place pins) and a guard to the compaction prompt. Fails open like the context hook.
  */
 async function handleCompactionEvent(
   manager: CairnSessionManager,
@@ -153,10 +154,9 @@ async function handleCompactionEvent(
         return;
       }
       // Archive what is about to be compacted away (e.g. a final reply no hook synced).
-      await manager.syncBeforeCompaction(event.sessionID, event.messages);
+      await manager.prepareCompaction(event.sessionID, event.messages);
       const { snapshot } = await manager.inspect(event.sessionID);
       if (snapshot === null || !hasZone23Content(snapshot)) {
-        await manager.resetCursorAfterCompaction(event.sessionID);
         return;
       }
       const baseSystem = withoutCairnSystemParts(event.system);
@@ -173,7 +173,6 @@ async function handleCompactionEvent(
           metadata: { [CAIRN_SYSTEM_METADATA_KEY]: "compaction-guard" },
         },
       ];
-      await manager.resetCursorAfterCompaction(event.sessionID);
     });
   } catch (err) {
     console.warn(
