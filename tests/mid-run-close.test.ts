@@ -424,3 +424,16 @@ describe("a human close during a run (R4-01)", () => {
     expect(texts.filter((t) => t.includes("READ-RESULT-1")).length).toBe(1);
   });
 });
+
+describe("run tracker times", () => {
+  test("a late end event never moves the last end back, so an older busy stays ignored", async () => {
+    const { RunTracker } = await import("../src/run-state.js");
+    const tracker = new RunTracker(8, () => 5_000);
+    tracker.ended("s", 2_000);
+    tracker.ended("s", 1_000);
+    tracker.busy("s", 1_500);
+    expect(tracker.inFlight("s")).toBe(false);
+    tracker.busy("s", 2_500);
+    expect(tracker.inFlight("s")).toBe(true);
+  });
+});

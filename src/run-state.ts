@@ -106,6 +106,8 @@ export function findRunPromptInList(
  * (the plugin's clock) and each session the time its last run ended: an end event created
  * before the run in flight started, or a busy event created before the last end, belongs
  * to an earlier run and is ignored. An event without a creation time is taken as current.
+ * Start and end times compare the plugin's clock with the host events' `created` times,
+ * so this assumes both run on one machine (clock skew between them would misplace events).
  */
 export class RunTracker {
   private readonly runs = new Map<string, RunState>();
@@ -169,7 +171,14 @@ export class RunTracker {
       return;
     }
     this.runs.delete(sessionID);
-    this.bounded(this.endedAt, sessionID, createdAt ?? this.now());
+    // A late end of an earlier run never moves the last end back.
+    const at = createdAt ?? this.now();
+    const last = this.endedAt.get(sessionID);
+    this.bounded(
+      this.endedAt,
+      sessionID,
+      last !== undefined && last > at ? last : at,
+    );
   }
 
   /**
