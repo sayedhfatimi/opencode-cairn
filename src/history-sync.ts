@@ -362,8 +362,6 @@ export interface SyncHostHistoryParams {
   readonly resolveCompaction: boolean;
   /** Pending boundary advance with no user message in view (see `cursorBoundary`). */
   readonly advanceFallback: "keep" | "end";
-  /** The running converter's version (`OPENCODE_CONVERTER_VERSION`). */
-  readonly converterVersion: number | undefined;
   /**
    * Called instead of throwing when core refuses a withdrawal; the sync goes ahead and the
    * turns stay recorded as they were (the close sync passes one, as Pi's does). Without
@@ -412,9 +410,8 @@ export interface SyncHostHistoryResult {
  *   before it (other than a lone first prompt retyped in place): a new era. The
  *   turn floor is raised, indices restart and the whole list is recorded into the active
  *   task;
- * - a stored converter version that differs from the running one: the log is adopted
- *   behind an era cut and recording resumes at the cursor's count (with a compaction
- *   pending: a new era).
+ * - a stored converter version that differs from the running one changes nothing here:
+ *   the log is reconciled as above (see the comment before the era-cut recovery).
  */
 export async function syncHostHistory(
   params: SyncHostHistoryParams,
@@ -506,24 +503,12 @@ export async function syncHostHistory(
     return result(0, { eraChanged: true, turnSeqFloor: floor });
   };
 
-  if (cursor.converterVersion !== params.converterVersion) {
-    if (compactionPending) {
-      // Another converter's log cannot tell whether OpenCode compacted: a new era.
-      const floor = nextTurnSeq;
-      await recordFrom(0);
-      return result(0, { eraChanged: true, turnSeqFloor: floor });
-    }
-    // Adopt the log as it is behind an era cut (its turns are never compared with this
-    // converter's) and resume at the cursor's count.
-    const floor = nextTurnSeq;
-    const resume = Math.max(
-      Math.min(cursor.syncedMessageCount, visible.length),
-      fromCursor,
-    );
-    await recordFrom(positionAt(candidates, resume));
-    return result(fromCursor, { turnSeqFloor: floor });
-  }
-
+  // A log another converter recorded (a cursor whose `converterVersion` differs) is
+  // reconciled like any other: no era cut, no resuming at the cursor's count (owner,
+  // 2026-12-24, replacing phase-2 decision 5's adoption for OpenCode). An exchange that
+  // converter wrote differently in the active task reads as a revert there and is
+  // withdrawn and recorded again, once; closed tasks are never withdrawn. Callers stamp
+  // the running version on the cursor they save.
   // An era cut is derived from the log on every path (R4-02): a sync that started a new
   // era (a compaction resolved, a first prompt edited) but lost its cursor write left the
   // floor behind it. Its turns are the ones recorded after the era's last index reset,
@@ -639,7 +624,8 @@ export async function syncHostHistory(
     const lonePrompt =
       active.length === 1 && first.turnGroup.kind === "user_turn";
     // Turns of this era recorded before the active task's first one (behind an era cut,
-    // e.g. a converter adoption, there are none: a retype there is still a revert).
+    // e.g. one an older build made when it adopted another converter's log, there are
+    // none: a retype there is still a revert).
     const recordedBefore = era.filter(
       (t) => t.msgIndex !== undefined && t.msgIndex < (first.msgIndex ?? 0),
     );
@@ -723,8 +709,9 @@ export async function syncHostHistory(
   }
 
   // An empty active task (a new task or session).
-  // With nothing recorded in the era (a converter adoption, a new session), the cursor's
-  // count says where recording resumes.
+  // With nothing recorded in the era (a new session, or an era cut an older build made
+  // when it adopted another converter's log), the cursor's count says where recording
+  // resumes.
   const resumeFloor =
     closed.length === 0
       ? positionAt(

@@ -100,9 +100,11 @@ export interface OpenCodeSessionCursor extends HarnessCursorBase {
 /**
  * The message converter version this build records turns with; `undefined` is the
  * converter in use from 0.8.3 to 0.11.0 (a cursor without `converterVersion` was written
- * by it). A change to the converter's output sets a number here, so a log recorded by
- * another converter is adopted (recording resumes at the cursor's count, nothing is
- * withdrawn). 1: partly answered and `running` tool calls are kept as exchanges (R4-03).
+ * by it). A change to the converter's output sets a number here. A log recorded by another
+ * converter is reconciled like any other (since 1; owner, 2026-12-24): a turn it wrote
+ * differently in the active task is withdrawn and recorded again, once, and closed tasks
+ * are never withdrawn. 1: partly answered and `running` tool calls are kept as exchanges
+ * (R4-03).
  */
 export const OPENCODE_CONVERTER_VERSION: number | undefined = 1;
 
