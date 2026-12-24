@@ -8,7 +8,7 @@ Sweep of open tracker items. Still on `@sayedhfatimi/cairn` `^0.11.0`. **Persist
 
 ### Changed (storage)
 
-- **The OpenCode event stream is segmented (R4-07).** A session's log is stored as a head at `cairn:stream:<sid>` plus segments at `cairn:stream-seg:<sid>:<n>` (at most 64 events or 128 KiB each), so an append rewrites only the last segment instead of the whole stream. A v0.10 stream is migrated in a single write on its first read or append. In a 1,000-step benchmark with 8 KB tool outputs, stream writes fell from about 9.9 GB to 146 MB; cold resume is unchanged.
+- **The OpenCode event stream is segmented (R4-07).** A session's log is stored as a head at `cairn:stream:<sid>` plus segments at `cairn:stream-seg:<sid>:<n>` (at most 64 events or 128 KiB each), so an append rewrites only the last segment instead of the whole stream. A v0.10 stream is migrated on its first read or append: its segments are written first, then one head write commits the migration. In a 1,000-step benchmark with 8 KB tool outputs, stream writes fell from about 9.9 GB to 146 MB; cold resume is unchanged.
 - **Automatic snapshots stop.** Existing snapshots are still used when present.
 - `/cairn reset` removes the stream head first, so a reset that crashes part-way leaves only unread segments behind.
 
@@ -26,7 +26,7 @@ Sweep of open tracker items. Still on `@sayedhfatimi/cairn` `^0.11.0`. **Persist
 
 ## 0.10.0 (2026-12-23)
 
-Review sweep, phase 2: history sync. **Now depends on `@sayedhfatimi/cairn` `^0.11.0`**, and with it brings in cairn 0.10.0's changes (see cairn's changelog). **Downgrade note:** once a session has withdrawn turns, opencode-cairn 0.9.0 or earlier can't replay its log and fails open (cairn stops shaping that session).
+Review sweep, phase 2: history sync. **Now depends on `@sayedhfatimi/cairn` `^0.11.0`**, and with it brings in cairn 0.10.0's changes (see cairn's changelog). **Downgrade note:** once a session has withdrawn turns, opencode-cairn 0.9.0 or earlier can't replay its log and fails open (cairn stops shaping that session). An older cairn fails open only when it has to replay past a `TurnsWithdrawn` event: a state snapshot written after the last withdrawal (this release writes one every 25 events) loads without error, withdrawn turns included, so the older plugin keeps shaping the session and can still restore and count the withdrawn turns.
 
 ### Fixes
 
