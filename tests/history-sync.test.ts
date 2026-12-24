@@ -999,6 +999,198 @@ describe("partly answered and running tool calls (R4-03)", () => {
   });
 });
 
+describe("converter edges (PR #9 review 2)", () => {
+  function call(text: string, ids: readonly string[]): SessionRequestMessage {
+    return {
+      role: "assistant",
+      content: [
+        { type: "text", text },
+        ...ids.map((id) => ({
+          type: "tool-call",
+          id,
+          name: "bash",
+          input: { id },
+        })),
+      ],
+    } as unknown as SessionRequestMessage;
+  }
+  function result(
+    id: string,
+    value: string,
+    form: "final" | "running" | "error" = "final",
+  ): SessionRequestMessage {
+    return {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          id,
+          name: "bash",
+          ...(form === "running" ? { running: true } : {}),
+          result: { type: form === "error" ? "error" : "text", value },
+        },
+      ],
+    } as unknown as SessionRequestMessage;
+  }
+  /** Strips the cursor's converterVersion: the log reads as v0.11's from here on. */
+  function asV011Cursor(host: FakeHost, sid: string): void {
+    const { converterVersion: _v, ...cursor } = cursorOf(host, sid);
+    host.storage.set(`cairn:cursor:${sid}`, cursor);
+  }
+  /**
+   * What the 0.8.3-0.11.0 converter recorded for [Q, call(text), running, …]: the call
+   * as its preamble text only (the same turns as this text-only list gives).
+   */
+  const oldForm = (list: SessionRequestMessage[]): SessionRequestMessage[] =>
+    list.map((m) => {
+      const parts = (
+        m as unknown as { content: { type: string; text?: string }[] }
+      ).content;
+      return m.role === "assistant" && parts.some((p) => p.type === "tool-call")
+        ? assistantMsg(parts.find((p) => p.type === "text")?.text ?? "")
+        : m;
+    });
+
+  test("1: an exchange recorded with one call final and another still running is not taken for a compaction", async () => {
+    const { host, context, close, restore, compact } = await setup();
+    const sid = "review2-mixed-timing";
+    await host.runCommand(sid, "plan Mixed timing.");
+    const list1 = [
+      userMsg("Q1"),
+      call("Two async calls.", ["a", "b"]),
+      result("a", "A-RUN", "running"),
+      result("b", "B-RUN", "running"),
+      call("Third call.", ["c"]),
+      result("a", "A-FINAL"),
+    ];
+    await context(sid, list1);
+    await compact(sid, list1);
+    // Not applied; c's result and b's final arrive.
+    const list2 = [
+      ...list1,
+      result("c", "RC"),
+      result("b", "B-FINAL"),
+      assistantMsg("Done."),
+    ];
+    await context(sid, list2);
+    await context(sid, [...list2, userMsg("Q2")]);
+    const archive = await restore(sid, await close(sid, "mixed"));
+    expect(occurrences(archive, "Q1")).toBe(1);
+    expect(occurrences(archive, "Two async calls.")).toBe(1);
+    expect(withdrawnIds(host, sid)).toEqual([]);
+    expect(cursorOf(host, sid).turnSeqFloor ?? 0).toBe(0);
+  });
+
+  test("3: a running call whose final result is an error keeps its recorded form, once", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "review2-running-error";
+    await host.runCommand(sid, "plan Running then error.");
+    const list = [
+      userMsg("Q1"),
+      call("Starting a long tool.", ["r"]),
+      result("r", "STARTED", "running"),
+      assistantMsg("Meanwhile."),
+    ];
+    await context(sid, list);
+    const full = [...list, result("r", "BOOM", "error"), assistantMsg("Done.")];
+    await context(sid, full);
+    await context(sid, [...full, userMsg("Q2")]);
+    expect(withdrawnIds(host, sid)).toEqual([]);
+    const archive = await restore(sid, await close(sid, "errored"));
+    expect(occurrences(archive, "STARTED")).toBe(1);
+    expect(occurrences(archive, "Starting a long tool.")).toBe(1);
+  });
+
+  /** Task 1 closed before the upgrade with an old-format running call in it. */
+  async function closedOldTask(
+    sid: string,
+    more: readonly SessionRequestMessage[] = [],
+  ) {
+    const harness = await setup();
+    const { host, context, close } = harness;
+    await host.runCommand(sid, "plan Upgrade with closed history.");
+    const task1 = [
+      userMsg("Q1"),
+      call("Starting a long tool.", ["r"]),
+      result("r", "STARTED", "running"),
+      assistantMsg("A1"),
+      ...more,
+    ];
+    await context(sid, oldForm(task1));
+    await close(sid, "task 1 done");
+    asV011Cursor(host, sid);
+    return { ...harness, task1 };
+  }
+
+  test("2a: a revert across a close after the upgrade never re-records the old-format closed task", async () => {
+    const sid = "review2-closed-revert";
+    const { host, context, close, restore, task1 } = await closedOldTask(sid, [
+      userMsg("Q1B"),
+      assistantMsg("A1B"),
+    ]);
+    await context(sid, [...task1, userMsg("Q2")]);
+    await context(sid, [...task1, userMsg("Q2"), assistantMsg("A2")]);
+    // A revert at Q1B (inside closed task 1, before the active task's first turn).
+    const base = task1.slice(0, 4);
+    const sent = await context(sid, [...base, userMsg("Q1B-EDITED")]);
+    expect(sent).toContain("Q1B-EDITED");
+    const archive2 = await restore(sid, await close(sid, "task 2 done"));
+    expect(archive2).toContain("Q1B-EDITED");
+    for (const gone of ["Q1", "A1", "Starting a long tool.", "A2"]) {
+      expect(archive2.split("\n")).not.toContain(gone);
+    }
+    expect(countOf(recordedTexts(host, sid), "Starting a long tool.")).toBe(1);
+  });
+
+  test("2b: a lost close-cursor write after the upgrade keeps the closed task's turns out of the next task", async () => {
+    quietWarnings();
+    const sid = "review2-closed-lost-write";
+    const { host, context, close, restore, task1 } = await closedOldTask(sid);
+    const task2 = [...task1, userMsg("Q2"), assistantMsg("A2")];
+    await context(sid, [...task1, userMsg("Q2")]);
+    await context(sid, task2);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    const out = await host.runCommand(sid, "close task 2 done");
+    failing.on = false;
+    expect(out).toContain("EIO");
+    const sent = await context(sid, [...task2, userMsg("Q3")]);
+    expect(sent).toContain("Q3");
+    expect(sent).not.toContain('"A2"');
+    const archive3 = await restore(sid, await close(sid, "task 3 done"));
+    expect(archive3).toContain("Q3");
+    for (const gone of ["Q2", "A2", "A1"]) {
+      expect(archive3).not.toContain(gone);
+    }
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q2", "A2", "Q3"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("4: a compaction pending at the upgrade whose kept tail holds an old-format turn archives it once", async () => {
+    const { host, context, compact, close, restore } = await setup();
+    const sid = "review2-pending-at-upgrade";
+    await host.runCommand(sid, "plan Compaction across the upgrade.");
+    const tail = [
+      call("Starting a long tool.", ["r"]),
+      result("r", "STARTED", "running"),
+      assistantMsg("Meanwhile."),
+    ];
+    await context(sid, [userMsg("Q1")]);
+    // The old build's compaction hook recorded the tail in the old form.
+    await compact(sid, oldForm([userMsg("Q1"), ...tail]));
+    asV011Cursor(host, sid);
+    const compacted = [userMsg("<conversation-checkpoint>S"), ...tail];
+    await context(sid, compacted);
+    await context(sid, [...compacted, userMsg("Q2")]);
+    const archive = await restore(sid, await close(sid, "compacted"));
+    expect(occurrences(archive, "Starting a long tool.")).toBe(1);
+    expect(occurrences(archive, "Meanwhile.")).toBe(1);
+    expect(archive).toContain("<conversation-checkpoint>S");
+  });
+});
+
 describe("converter version", () => {
   async function seeded() {
     const { storage, map } = createMemoryStorage();

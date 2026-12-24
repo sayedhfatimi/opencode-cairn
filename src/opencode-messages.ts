@@ -363,12 +363,19 @@ export interface OpenCodeTurnCandidate {
   readonly msgIndex: number;
   readonly spanEnd: number;
   /**
-   * For a tool exchange holding a `running` call's final result taken from a later tool
-   * message: the same exchange with the running result instead, i.e. as it was recorded
-   * when an earlier list had no final result yet. A strict comparison (one that compares
-   * tool result content) accepts either form.
+   * For a tool exchange whose `running` calls take their final result from a later tool
+   * message: each such call's running result, by cairn tool call id. The exchange may have
+   * been recorded while a call was still running (call by call), so history sync aligns
+   * the candidate with the recorded results (`alignToRecorded`).
    */
-  readonly whileRunning?: AtomicTurnGroup;
+  readonly runningResults?: ReadonlyMap<string, ToolResultBlock>;
+  /**
+   * What the 0.8.3-0.11.0 converter recorded for this message when it differs: a tool
+   * exchange with a missing or `running` result, followed by more messages, was recorded
+   * as its preamble text only (`null`: nothing, when it had no preamble). Comparisons with
+   * turns that converter may have recorded (closed tasks, a pre-compaction tail) accept it.
+   */
+  readonly legacy?: AtomicTurnGroup | null;
 }
 
 /** Placeholder id of a candidate turn (replaced when the turn is recorded). */
@@ -442,53 +449,52 @@ export function convertOpenCodeMessagesToCandidates(
       // out of the archive: recording is append-only). A call with no result at all was
       // aborted or skipped. Never waiting here keeps syncedMessageCount from wedging.
       const paired = new Map(resultsById);
-      const pairedWhileRunning = new Map(resultsById);
-      let finalFromLater = false;
+      const runningResults = new Map<string, ToolResultBlock>();
       for (const call of missing) {
         const running = runningById.get(call.id);
         const later = findLaterFinalResult(messages, endIndex, call.id);
         if (later !== undefined && running !== undefined) {
-          finalFromLater = true;
+          runningResults.set(String(running.toolCallId), running);
         }
         paired.set(
           call.id,
           later ?? running ?? abortedToolResultBlock(call.id),
         );
-        pairedWhileRunning.set(
-          call.id,
-          running ?? later ?? abortedToolResultBlock(call.id),
-        );
       }
 
       const preamble = extractTextBlocks(msg);
-      const exchange = (
-        results: ReadonlyMap<string, ToolResultBlock>,
-      ): AtomicTurnGroup | null => {
-        const { toolUses, toolResults } = buildToolExchangeBlocks(
-          toolCalls,
-          results,
-        );
-        return toolUses.length > 0
-          ? {
-              kind: "tool_exchange",
-              turnId: CANDIDATE_TURN_ID,
-              ...(preamble.length > 0 ? { assistantPreamble: preamble } : {}),
-              toolUses,
-              toolResults,
-              timestamp: 0,
-            }
-          : null;
-      };
-      const turnGroup = exchange(paired);
-      if (turnGroup !== null) {
-        const whileRunning = finalFromLater
-          ? exchange(pairedWhileRunning)
-          : null;
+      const { toolUses, toolResults } = buildToolExchangeBlocks(
+        toolCalls,
+        paired,
+      );
+      if (toolUses.length > 0) {
+        // The 0.8.3-0.11.0 converter kept such an exchange as its preamble text only.
+        const differsFromLegacy = missing.length > 0 || runningById.size > 0;
         candidates.push({
-          turnGroup,
+          turnGroup: {
+            kind: "tool_exchange",
+            turnId: CANDIDATE_TURN_ID,
+            ...(preamble.length > 0 ? { assistantPreamble: preamble } : {}),
+            toolUses,
+            toolResults,
+            timestamp: 0,
+          },
           msgIndex: i,
           spanEnd: endIndex,
-          ...(whileRunning !== null ? { whileRunning } : {}),
+          ...(runningResults.size > 0 ? { runningResults } : {}),
+          ...(differsFromLegacy
+            ? {
+                legacy:
+                  preamble.length > 0
+                    ? {
+                        kind: "assistant_turn" as const,
+                        turnId: CANDIDATE_TURN_ID,
+                        content: preamble,
+                        timestamp: 0,
+                      }
+                    : null,
+              }
+            : {}),
         });
       }
       i = endIndex;

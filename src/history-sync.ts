@@ -8,6 +8,7 @@ import {
   type RequestProjection,
   reconcileRecordedTurns,
   type TaskId,
+  type ToolResultBlock,
   type TurnId,
   turnGroupsEquivalent,
 } from "@sayedhfatimi/cairn/core";
@@ -94,19 +95,80 @@ export const HISTORY_COMPARISON: ReconcileOptions = {
 const STRICT_COMPARISON: ReconcileOptions = { looseShape: true };
 
 /**
- * A recorded turn and a candidate are equivalent under `STRICT_COMPARISON`, the
- * candidate taken in either form when it holds a running call's later final result (the
- * turn may have been recorded with the running result, before the final one arrived).
+ * A recorded turn and a candidate are equivalent under `options`, the candidate taken in
+ * its own form or, when the 0.8.3-0.11.0 converter recorded it differently, in that
+ * converter's form (`OpenCodeTurnCandidate.legacy`).
  */
+function equivalentAnyForm(
+  turn: AtomicTurnGroup,
+  candidate: OpenCodeTurnCandidate,
+  options: ReconcileOptions,
+): boolean {
+  return (
+    turnGroupsEquivalent(turn, candidate.turnGroup, options) ||
+    (candidate.legacy !== undefined &&
+      candidate.legacy !== null &&
+      turnGroupsEquivalent(turn, candidate.legacy, options))
+  );
+}
+
+/** `equivalentAnyForm` under `STRICT_COMPARISON`. */
 function strictlyEquivalent(
   turn: AtomicTurnGroup,
   candidate: OpenCodeTurnCandidate,
 ): boolean {
-  return (
-    turnGroupsEquivalent(turn, candidate.turnGroup, STRICT_COMPARISON) ||
-    (candidate.whileRunning !== undefined &&
-      turnGroupsEquivalent(turn, candidate.whileRunning, STRICT_COMPARISON))
-  );
+  return equivalentAnyForm(turn, candidate, STRICT_COMPARISON);
+}
+
+/**
+ * The candidates aligned with what is recorded: a `running` call whose final result now
+ * comes from a later tool message takes its running result back when that is what its
+ * recorded exchange holds (content and error flag), call by call, so every comparison sees
+ * the exchange as recorded (decision D: a final result that arrives after the exchange
+ * was recorded stays out of the archive, an error one included).
+ */
+export function alignToRecorded(
+  candidates: readonly OpenCodeTurnCandidate[],
+  state: CanonicalSessionState,
+): readonly OpenCodeTurnCandidate[] {
+  if (!candidates.some((c) => c.runningResults !== undefined)) {
+    return candidates;
+  }
+  const recorded = new Map<string, ToolResultBlock>();
+  for (const turn of state.turns.values()) {
+    if (turn.withdrawn === true || turn.turnGroup.kind !== "tool_exchange") {
+      continue;
+    }
+    for (const block of turn.turnGroup.toolResults) {
+      recorded.set(String(block.toolCallId), block);
+    }
+  }
+  return candidates.map((candidate) => {
+    const running = candidate.runningResults;
+    const group = candidate.turnGroup;
+    if (running === undefined || group.kind !== "tool_exchange") {
+      return candidate;
+    }
+    let changed = false;
+    const toolResults = group.toolResults.map((block) => {
+      const id = String(block.toolCallId);
+      const whileRunning = running.get(id);
+      const kept = recorded.get(id);
+      if (
+        whileRunning !== undefined &&
+        kept !== undefined &&
+        kept.content === whileRunning.content &&
+        (kept.isError === true) === (whileRunning.isError === true)
+      ) {
+        changed = true;
+        return whileRunning;
+      }
+      return block;
+    });
+    return changed
+      ? { ...candidate, turnGroup: { ...group, toolResults } }
+      : candidate;
+  });
 }
 
 /** Position of the first candidate starting at or after message `msgIndex`. */
@@ -418,10 +480,9 @@ export async function syncHostHistory(
 ): Promise<SyncHostHistoryResult> {
   const { session, visible, cursor } = params;
   const state = session.state;
-  const { candidates, stopIndex } = convertOpenCodeMessagesToCandidates(
-    visible,
-    0,
-  );
+  const converted = convertOpenCodeMessagesToCandidates(visible, 0);
+  const candidates = alignToRecorded(converted.candidates, state);
+  const stopIndex = converted.stopIndex;
   let nextTurnSeq = Math.max(cursor.nextTurnSeq ?? 0, state.turns.size);
   const turnSeqFloor = cursor.turnSeqFloor ?? 0;
   const fromCursor = cursorBoundary(visible, cursor, params.advanceFallback);
@@ -668,9 +729,10 @@ export async function syncHostHistory(
     const head = segment.turns[0];
     if (divergedAt !== null || shorter || head === undefined) return;
     pos = skipToNextTask(candidates, pos, head);
-    const cmp = reconcileRecordedTurns(
+    const cmp = reconcileClosedSegment(
       segment.turns,
-      candidates.slice(pos),
+      candidates,
+      pos,
       comparison,
     );
     if (cmp.outcome === "diverged") {
@@ -748,6 +810,49 @@ export async function syncHostHistory(
 }
 
 /**
+ * Reconciles a closed task's turns with the candidates from `pos`, tolerating turns the
+ * 0.8.3-0.11.0 converter recorded (closed tasks are never withdrawn, so a converter
+ * difference there must not read as a revert): when the candidates' own form diverges,
+ * their legacy form is tried too (`OpenCodeTurnCandidate.legacy`), and whichever reaches
+ * further wins. `matched` counts the candidates (own form) consumed.
+ */
+function reconcileClosedSegment(
+  turns: readonly EraTurn[],
+  candidates: readonly OpenCodeTurnCandidate[],
+  pos: number,
+  options: ReconcileOptions,
+): {
+  readonly outcome: "matched" | "shorter" | "diverged";
+  readonly matched: number;
+} {
+  const own = reconcileRecordedTurns(turns, candidates.slice(pos), options);
+  if (
+    own.outcome !== "diverged" ||
+    !candidates.slice(pos).some((c) => c.legacy !== undefined)
+  ) {
+    return own;
+  }
+  const legacy = candidates
+    .slice(pos)
+    .flatMap((c) =>
+      c.legacy === undefined
+        ? [c]
+        : c.legacy === null
+          ? []
+          : [{ ...c, turnGroup: c.legacy }],
+    );
+  const old = reconcileRecordedTurns(turns, legacy, options);
+  const resumeAt = legacy[old.matched]?.msgIndex;
+  const matched =
+    (resumeAt === undefined
+      ? candidates.length
+      : positionAt(candidates, resumeAt)) - pos;
+  return old.outcome !== "diverged" || matched > own.matched
+    ? { outcome: old.outcome, matched }
+    : own;
+}
+
+/**
  * The old era's last turns that the pre-compaction sync recorded: indices at or after the
  * cursor's `syncedMessageCount`, which the compaction hook leaves as the last context hook
  * wrote it.
@@ -783,11 +888,8 @@ function survivingCount(
       if (
         turn === undefined ||
         candidate === undefined ||
-        !turnGroupsEquivalent(
-          turn.turnGroup,
-          candidate.turnGroup,
-          HISTORY_COMPARISON,
-        )
+        // A tail recorded before an upgrade may hold the 0.8.3-0.11.0 converter's form.
+        !equivalentAnyForm(turn.turnGroup, candidate, HISTORY_COMPARISON)
       ) {
         same = false;
         break;

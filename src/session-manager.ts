@@ -38,6 +38,7 @@ import {
 } from "./config.js";
 import {
   activeTaskStartInView,
+  alignToRecorded,
   collectEraTurns,
   findRecordedTurn,
   HISTORY_COMPARISON,
@@ -232,10 +233,14 @@ function transcriptCandidatesToArchive(
   if (start === -1) {
     return candidates;
   }
-  const r = reconcileRecordedTurns(turns, candidates.slice(start), {
-    ...HISTORY_COMPARISON,
-    compacted: compactedTurnIds(state),
-  });
+  const r = reconcileRecordedTurns(
+    turns,
+    alignToRecorded(candidates, state).slice(start),
+    {
+      ...HISTORY_COMPARISON,
+      compacted: compactedTurnIds(state),
+    },
+  );
   if (r.outcome === "diverged") {
     return candidates.slice(start + r.matched);
   }
@@ -819,10 +824,10 @@ export class CairnSessionManager {
     observed: readonly SessionRequestMessage[],
     nextStart: number,
   ): Promise<void> {
-    const keptCandidates = convertOpenCodeMessagesToCandidates(
-      observed,
-      0,
-    ).candidates.filter((c) => c.msgIndex >= nextStart);
+    const keptCandidates = alignToRecorded(
+      convertOpenCodeMessagesToCandidates(observed, 0).candidates,
+      session.state,
+    ).filter((c) => c.msgIndex >= nextStart);
     if (keptCandidates.length === 0) {
       return;
     }
