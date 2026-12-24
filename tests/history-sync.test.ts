@@ -1168,6 +1168,195 @@ describe("converter edges (PR #9 review 2)", () => {
     }
   });
 
+  test("2c: a lost close-cursor write after the upgrade, with a closed task whose first turn is an old-format exchange, records nothing twice", async () => {
+    quietWarnings();
+    const { host, context, close } = await setup({
+      controllerMode: "autonomous",
+    });
+    const sid = "s13";
+    await host.runCommand(sid, "plan x.");
+    const t1 = [userMsg("Q1"), call("Looking.", ["t"]), result("t", "LOOKED")];
+    await context(sid, t1);
+    // The model closes task 1 in the next assistant message (the run's tool result was the last thing it saw).
+    const out = await host.runTool(sid, "cairn_close_task", {
+      stubLine: "t1 done",
+    });
+    expect(out).toContain("cairn://");
+    // That message also started an async call: k1 (close) + r (running).
+    const closingNew = call("Closing.", ["k1", "r"]);
+    const closingTool = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          id: "k1",
+          name: "bash",
+          result: { type: "text", value: out },
+        },
+        {
+          type: "tool-result",
+          id: "r",
+          name: "bash",
+          running: true,
+          result: { type: "text", value: "STARTED" },
+        },
+      ],
+    } as unknown as SessionRequestMessage;
+    const task2New = [
+      closingNew,
+      closingTool,
+      assistantMsg("Meanwhile."),
+      userMsg("Q2b"),
+      assistantMsg("A2b"),
+    ];
+    // Old build: the closing message recorded as its preamble only.
+    const task2Old = [
+      assistantMsg("Closing."),
+      closingTool,
+      assistantMsg("Meanwhile."),
+      userMsg("Q2b"),
+      assistantMsg("A2b"),
+    ];
+    await context(sid, [...t1, ...task2Old]);
+    await close(sid, "t2 done");
+    asV011Cursor(host, sid);
+    // Upgrade. Task 3.
+    const base = [...t1, ...task2New];
+    await context(sid, [...base, userMsg("Q3")]);
+    await context(sid, [...base, userMsg("Q3"), assistantMsg("A3")]);
+    const before = recordedTexts(host, sid);
+    expect(countOf(before, "Q3")).toBe(1);
+    expect(countOf(before, "Closing.")).toBe(1);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    const o = await host.runCommand(sid, "close t3 done");
+    failing.on = false;
+    expect(o).toContain("EIO");
+    const sent = await context(sid, [
+      ...base,
+      userMsg("Q3"),
+      assistantMsg("A3"),
+      userMsg("Q4"),
+    ]);
+    const texts = recordedTexts(host, sid);
+    expect(sent.includes('"A3"')).toBe(false);
+    for (const t of ["Q3", "A3", "Q4"]) expect(countOf(texts, t)).toBe(1);
+  });
+
+  test("2c control: the same with the new format throughout", async () => {
+    quietWarnings();
+    const { host, context, close } = await setup({
+      controllerMode: "autonomous",
+    });
+    const sid = "s13c";
+    await host.runCommand(sid, "plan x.");
+    const t1 = [userMsg("Q1"), call("Looking.", ["t"]), result("t", "LOOKED")];
+    await context(sid, t1);
+    const out = await host.runTool(sid, "cairn_close_task", {
+      stubLine: "t1 done",
+    });
+    const closingNew = call("Closing.", ["k1", "r"]);
+    const closingTool = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          id: "k1",
+          name: "bash",
+          result: { type: "text", value: out },
+        },
+        {
+          type: "tool-result",
+          id: "r",
+          name: "bash",
+          running: true,
+          result: { type: "text", value: "STARTED" },
+        },
+      ],
+    } as unknown as SessionRequestMessage;
+    const task2New = [
+      closingNew,
+      closingTool,
+      assistantMsg("Meanwhile."),
+      userMsg("Q2b"),
+      assistantMsg("A2b"),
+    ];
+    await context(sid, [...t1, ...task2New]);
+    await close(sid, "t2 done");
+    const base = [...t1, ...task2New];
+    await context(sid, [...base, userMsg("Q3")]);
+    await context(sid, [...base, userMsg("Q3"), assistantMsg("A3")]);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    await host.runCommand(sid, "close t3 done");
+    failing.on = false;
+    await context(sid, [
+      ...base,
+      userMsg("Q3"),
+      assistantMsg("A3"),
+      userMsg("Q4"),
+    ]);
+    const texts = recordedTexts(host, sid);
+    for (const t of ["Q3", "A3", "Q4"]) expect(countOf(texts, t)).toBe(1);
+  });
+  test("2d: a revert across a close into an old-format closed task whose first turn is an old-format exchange records only the edit", async () => {
+    const { host, context } = await setup({ controllerMode: "autonomous" });
+    const sid = "s15";
+    await host.runCommand(sid, "plan x.");
+    const t1 = [userMsg("Q1"), call("Looking.", ["t"]), result("t", "LOOKED")];
+    await context(sid, t1);
+    const out = await host.runTool(sid, "cairn_close_task", {
+      stubLine: "t1 done",
+    });
+    const closingTool = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          id: "k1",
+          name: "bash",
+          result: { type: "text", value: out },
+        },
+        {
+          type: "tool-result",
+          id: "r",
+          name: "bash",
+          running: true,
+          result: { type: "text", value: "STARTED" },
+        },
+      ],
+    } as unknown as SessionRequestMessage;
+    const rest2 = [
+      assistantMsg("Meanwhile."),
+      userMsg("Q2b"),
+      assistantMsg("A2b"),
+      userMsg("Q2c"),
+      assistantMsg("A2c"),
+    ];
+    const task2Old = [assistantMsg("Closing."), closingTool, ...rest2];
+    const task2New = [call("Closing.", ["k1", "r"]), closingTool, ...rest2];
+    await context(sid, [...t1, ...task2Old]);
+    await host.runCommand(sid, "close t2");
+    asV011Cursor(host, sid);
+    await context(sid, [...t1, ...task2New, userMsg("Q3")]);
+    await context(sid, [...t1, ...task2New, userMsg("Q3"), assistantMsg("A3")]);
+    // Revert inside closed task 2, at Q2c.
+    const reverted = [
+      ...t1,
+      call("Closing.", ["k1", "r"]),
+      closingTool,
+      assistantMsg("Meanwhile."),
+      userMsg("Q2b"),
+      assistantMsg("A2b"),
+      userMsg("Q2c-EDITED"),
+    ];
+    const sent = await context(sid, reverted);
+    const texts = recordedTexts(host, sid);
+    expect(countOf(texts, "Q2c-EDITED")).toBe(1);
+    expect(sent).toContain("Q2c-EDITED");
+    expect(countOf(texts, "Q2b")).toBe(1);
+    expect(countOf(texts, "A2b")).toBe(1);
+  });
   test("4: a compaction pending at the upgrade whose kept tail holds an old-format turn archives it once", async () => {
     const { host, context, compact, close, restore } = await setup();
     const sid = "review2-pending-at-upgrade";

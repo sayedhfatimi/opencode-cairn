@@ -276,11 +276,8 @@ function skipToNextTask(
     if (
       candidate === undefined ||
       candidate.turnGroup.kind === "user_turn" ||
-      turnGroupsEquivalent(
-        first.turnGroup,
-        candidate.turnGroup,
-        HISTORY_COMPARISON,
-      )
+      // The next task's first turn may hold the 0.8.3-0.11.0 converter's form.
+      equivalentAnyForm(first.turnGroup, candidate, HISTORY_COMPARISON)
     ) {
       return next;
     }
