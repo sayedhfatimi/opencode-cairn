@@ -1,7 +1,7 @@
 {
   "name": "@sayedhfatimi/opencode-cairn",
   "description": "OpenCode V2 plugin integrating @sayedhfatimi/cairn for 4-zone KV-cache-aware context pruning, task boundaries, pins, and lossless archive restoration.",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "license": "Apache-2.0",
   "author": "sayedhfatimi",
   "repository": {
