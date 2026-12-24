@@ -321,7 +321,7 @@ export class CairnSessionManager {
     this.fetchHostTranscript = options.fetchHostTranscript;
     this.maxCachedSessions =
       options.maxCachedSessions ?? DEFAULT_MAX_CACHED_SESSIONS;
-    this.runs = new RunTracker(this.maxCachedSessions);
+    this.runs = new RunTracker(this.maxCachedSessions, () => this.clock.now());
   }
 
   /**

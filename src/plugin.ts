@@ -233,6 +233,8 @@ async function followRunEvents(
       signal,
     })) {
       if (signal.aborted) return;
+      const createdAt = (event as { readonly created?: unknown }).created;
+      const at = typeof createdAt === "number" ? createdAt : undefined;
       const data = (event as { readonly data?: unknown }).data as
         | {
             readonly sessionID?: unknown;
@@ -243,14 +245,14 @@ async function followRunEvents(
       if (typeof sessionID !== "string") continue;
       if (event.type === "session.status") {
         if (data?.status?.type === "idle") {
-          manager.runs.ended(sessionID);
+          manager.runs.ended(sessionID, at);
         } else {
-          manager.runs.busy(sessionID);
+          manager.runs.busy(sessionID, at);
         }
       } else if (event.type === "session.execution.started") {
-        manager.runs.busy(sessionID);
+        manager.runs.busy(sessionID, at);
       } else {
-        manager.runs.ended(sessionID);
+        manager.runs.ended(sessionID, at);
       }
     }
   } catch (err) {
