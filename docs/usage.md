@@ -273,6 +273,8 @@ Every option is checked by the same rules whether it comes from `opencode.jsonc`
 
 - **Does `/cairn close` delete my OpenCode conversation history?**
   No. OpenCode's UI transcript, file diffs, and SQLite database stay 100% intact. `cairn` only prunes the outbound prompt array sent to the model.
+- **Can I run `/cairn close` while the model is still working?**
+  Yes. A `/cairn close` or `/cairn abandon` sent while a run is in progress starts the next task at that run's prompt, so the run stays in view and is archived with the next task. When that prompt opened the current task, the close is refused (`A run that may have started the current task is still in progress; …`) and nothing changes: close or abandon it once the run finishes (Esc stops the run). The plugin learns that a run is in progress from OpenCode's step and idle hooks and its session events; a run it saw no signal for (for example one already in progress when OpenCode loaded the plugin, before its next step) is closed as if idle.
 - **I installed the plugin, why doesn't anything look different yet?**
   By design (zero-harm baseline). Just work normally and run `/cairn close <summary>` when you finish a task (or `/cairn pin ...` / `/cairn plan ...` if you want to pin context early); for long single tasks, automatic Stage-1 masking also kicks in once Zone 4 crosses `compactionThreshold`.
 - **How do I completely clear `cairn` from a session?**

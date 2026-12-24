@@ -36,6 +36,7 @@ import {
   resolveDefaultContextWindow,
 } from "./config.js";
 import {
+  activeTaskStartInView,
   collectEraTurns,
   findRecordedTurn,
   HISTORY_COMPARISON,
@@ -52,6 +53,7 @@ import {
   withoutCairnControlMessages,
 } from "./opencode-messages.js";
 import { OpenCodeProviderAdapter } from "./provider-bridge.js";
+import { RUN_OPENED_TASK_REFUSAL, RunTracker } from "./run-state.js";
 import type { OpenCodeStorageSessionStore } from "./storage-store.js";
 import {
   type CairnPluginOptions,
@@ -304,6 +306,8 @@ export class CairnSessionManager {
     { readonly modelId: string; readonly fromCatalog: boolean }
   >();
   private readonly sessionLocks = new KeyedMutex();
+  /** Which sessions have a run in flight (R4-01), from the host's hooks and events. */
+  readonly runs: RunTracker;
 
   constructor(options: SessionManagerOptions) {
     this.store = options.store;
@@ -317,6 +321,7 @@ export class CairnSessionManager {
     this.fetchHostTranscript = options.fetchHostTranscript;
     this.maxCachedSessions =
       options.maxCachedSessions ?? DEFAULT_MAX_CACHED_SESSIONS;
+    this.runs = new RunTracker(this.maxCachedSessions);
   }
 
   /**
@@ -715,7 +720,9 @@ export class CairnSessionManager {
    * Syncs the turns OpenCode showed the model before a close (from the last `context`
    * hook) into the closing task, reconciled with the recorded turns like a hook. A
    * model-invoked close keeps a fresh trailing user prompt out of it (`syncEndIndex`
-   * excludes it) when the model closed as its first action.
+   * excludes it) when the model closed as its first action. A human close during a run
+   * syncs only what precedes the run's prompt (`runPromptIndex`): the run starts the next
+   * task.
    */
   private async syncObservedTurnsBeforeClose(
     session: ContextSession<RequestProjection>,
@@ -726,6 +733,7 @@ export class CairnSessionManager {
       readonly syncedMessageCount: number;
       readonly nextTurnSeq: number;
     },
+    runPromptIndex: number | null,
   ): Promise<{
     readonly syncEndIndex: number;
     readonly syncedMessageCount: number;
@@ -747,9 +755,12 @@ export class CairnSessionManager {
       lastObserved !== undefined &&
       lastObserved.role === "user" &&
       !isOpenCodeBackgroundResultMessage(lastObserved);
-    const syncEndIndex = preserveTrailingUser
-      ? observed.length - 1
-      : observed.length;
+    const syncEndIndex =
+      runPromptIndex !== null
+        ? runPromptIndex
+        : preserveTrailingUser
+          ? observed.length - 1
+          : observed.length;
     const syncSlice =
       syncEndIndex < observed.length
         ? observed.slice(0, syncEndIndex)
@@ -776,10 +787,11 @@ export class CairnSessionManager {
 
   /**
    * A model close keeps the prompt that led to it (the observed messages from `nextStart`)
-   * for the next task: withdraws the closing task's last recorded turns that hold them (by
-   * content, in order), so the next hook records them once, in the next task. A human
-   * close keeps nothing and withdraws nothing. Best effort: a failure is logged and the
-   * close goes ahead (the prompt is then archived twice).
+   * for the next task, and a human close during a run keeps the run: withdraws the closing
+   * task's last recorded turns that hold them (by content, in order), so the next hook
+   * records them once, in the next task. A human close between runs keeps nothing and
+   * withdraws nothing. Best effort: a failure is logged and the close goes ahead (the kept
+   * messages are then archived twice).
    */
   private async withdrawTurnsKeptForNextTask(
     session: ContextSession<RequestProjection>,
@@ -936,6 +948,30 @@ export class CairnSessionManager {
         "nothing observed yet: cairn has not seen this session's messages since OpenCode started and could not read its stored transcript, so this close would archive nothing. Send a message first, then close.",
       );
     }
+    // A human close while a run is in flight (R4-01, Pi's decision K): the run's prompt and
+    // everything after it start the next task; when that prompt opened the active task
+    // (or is read as doing so) the close is refused before anything is written.
+    let runPromptIndex: number | null = null;
+    if (
+      !isAutonomous &&
+      this.runs.inFlight(sessionID) &&
+      observed !== undefined &&
+      observed.length > 0
+    ) {
+      const state = (await this.hasActiveState(sessionID))
+        ? (await this.getCachedOrOpen(sessionID)).state
+        : null;
+      const taskStart = activeTaskStartInView(state, observed, cursor);
+      runPromptIndex = this.runs.promptIndex(
+        sessionID,
+        observed,
+        taskStart,
+        cursor.turnSeqFloor ?? 0,
+      );
+      if (runPromptIndex <= taskStart) {
+        throw new Error(RUN_OPENED_TASK_REFUSAL);
+      }
+    }
     const session = await this.getCachedOrOpen(sessionID);
     if (
       isAutonomous &&
@@ -961,6 +997,7 @@ export class CairnSessionManager {
           session.state.turns.size,
         ),
       },
+      runPromptIndex,
     );
     let nextTurnSeq = synced.nextTurnSeq;
     if (hostTranscript !== undefined) {
@@ -982,7 +1019,8 @@ export class CairnSessionManager {
         true,
         this.maxCachedSessions,
       );
-    } else if (!isAutonomous) {
+    } else if (!isAutonomous && runPromptIndex === null) {
+      // (During a run, the latest reply belongs to the run, so to the next task.)
       nextTurnSeq = await this.syncTrailingAssistantReply(
         sessionID,
         session,
@@ -997,11 +1035,17 @@ export class CairnSessionManager {
       cursor.lastObservedMessageCount,
       hostTranscript?.length ?? 0,
     );
+    // A model close, or a human close during a run, keeps part of the observed list for
+    // the next task.
+    const keepsForNextTask =
+      (isAutonomous || runPromptIndex !== null) &&
+      observed !== undefined &&
+      observed.length > 0;
     const nextStart =
-      isAutonomous && observed !== undefined && observed.length > 0
+      keepsForNextTask && observed !== undefined
         ? snapToAtomicBoundary(observed, synced.syncEndIndex)
         : knownCount;
-    if (isAutonomous && observed !== undefined && observed.length > 0) {
+    if (keepsForNextTask && observed !== undefined) {
       await this.withdrawTurnsKeptForNextTask(
         session,
         synced.turnSeqFloor ?? cursor.turnSeqFloor ?? 0,
@@ -1041,11 +1085,13 @@ export class CairnSessionManager {
       ),
       nextTurnSeq,
       activeTaskStartIndex: nextStart,
-      syncedMessageCount: isAutonomous
-        ? Math.min(synced.syncedMessageCount, nextStart)
-        : synced.syncedMessageCount,
+      syncedMessageCount:
+        isAutonomous || runPromptIndex !== null
+          ? Math.min(synced.syncedMessageCount, nextStart)
+          : synced.syncedMessageCount,
       lastObservedMessageCount: knownCount,
-      pendingBoundaryAdvance: !isAutonomous,
+      // A human close between runs starts the next task at the next user message.
+      pendingBoundaryAdvance: !isAutonomous && runPromptIndex === null,
       ...(synced.turnSeqFloor !== undefined
         ? { turnSeqFloor: synced.turnSeqFloor }
         : {}),
@@ -1179,5 +1225,6 @@ export class CairnSessionManager {
     this.childInheritance.clear();
     this.modelCloseObserved.clear();
     this.hostArchivedSessions.clear();
+    this.runs.clear();
   }
 }

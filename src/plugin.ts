@@ -112,6 +112,7 @@ async function handleContextEvent(
           } else {
             event.messages = visibleMessages;
           }
+          manager.runs.observed(event.sessionID, visibleMessages, 0);
           return;
         }
       }
@@ -128,6 +129,11 @@ async function handleContextEvent(
         ...(nowMs !== undefined ? { nowMs } : {}),
       });
       await manager.saveCursor(event.sessionID, result.cursor);
+      manager.runs.observed(
+        event.sessionID,
+        visibleMessages,
+        result.cursor.turnSeqFloor ?? 0,
+      );
     });
   } catch (err) {
     // Fail open: never crash OpenCode's Effect fiber on a plugin error.
@@ -190,6 +196,76 @@ async function handleCompactionEvent(
         err,
       )}`,
     );
+  }
+}
+
+/** Host events that tell whether a session's run is in flight (R4-01). */
+const RUN_EVENT_TYPES = [
+  "session.status",
+  "session.execution.started",
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+] as const;
+
+/**
+ * Follows the host's run events into `manager.runs` until `signal` aborts. The stream has
+ * no initial snapshot, so a run already in flight is seen at its next step or status
+ * change. Ends quietly when the host has no event stream or the stream fails.
+ */
+async function followRunEvents(
+  ctx: { readonly event?: Plugin.Context["event"] },
+  manager: CairnSessionManager,
+  signal: AbortSignal,
+): Promise<void> {
+  if (typeof ctx.event?.subscribe !== "function") {
+    return;
+  }
+  try {
+    for await (const event of ctx.event.subscribe({
+      types: RUN_EVENT_TYPES,
+      signal,
+    })) {
+      if (signal.aborted) return;
+      const data = (event as { readonly data?: unknown }).data as
+        | {
+            readonly sessionID?: unknown;
+            readonly status?: { readonly type?: unknown };
+          }
+        | undefined;
+      const sessionID = data?.sessionID;
+      if (typeof sessionID !== "string") continue;
+      if (event.type === "session.status") {
+        if (data?.status?.type === "idle") {
+          manager.runs.ended(sessionID);
+        } else {
+          manager.runs.busy(sessionID);
+        }
+      } else if (event.type === "session.execution.started") {
+        manager.runs.busy(sessionID);
+      } else {
+        manager.runs.ended(sessionID);
+      }
+    }
+  } catch (err) {
+    if (!signal.aborted) {
+      console.warn(
+        `[opencode-cairn] run event stream ended; a /cairn close during a run is then treated as idle: ${errorMessage(
+          err,
+        )}`,
+      );
+    }
+  }
+}
+
+/** Registers a session hook, or nothing when the host does not offer it. */
+async function tryHook(
+  register: () => Promise<{ dispose(): Promise<void> }>,
+): Promise<{ dispose(): Promise<void> } | null> {
+  try {
+    return await register();
+  } catch {
+    return null;
   }
 }
 
@@ -276,7 +352,28 @@ export function createCairnPlugin(
         ),
       );
 
+      // Run state for a human close during a run (R4-01): each model step marks a run in
+      // flight (the first notes its prompt at the next context hook); the idle hook and the
+      // event stream end it (the idle hook does not run after an interruption or failure).
+      for (const registration of [
+        await tryHook(() =>
+          ctx.session.hook("experimental.step", (event) => {
+            manager.runs.step(event.sessionID, event.first);
+          }),
+        ),
+        await tryHook(() =>
+          ctx.session.hook("experimental.idle", (event) => {
+            manager.runs.ended(event.sessionID);
+          }),
+        ),
+      ]) {
+        if (registration !== null) disposables.push(registration);
+      }
+      const runEvents = new AbortController();
+      void followRunEvents(ctx, manager, runEvents.signal);
+
       return async () => {
+        runEvents.abort();
         manager.dispose();
         for (const reg of disposables.reverse()) {
           await reg.dispose();
