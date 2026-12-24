@@ -1303,3 +1303,79 @@ describe("child inheritance snapshot per child task (R4-05)", () => {
     }
   });
 });
+
+describe("reset fixes (R6-01, R6-03)", () => {
+  const msg = (role: "user" | "assistant", text: string) =>
+    ({
+      role,
+      content: [{ type: "text", text }],
+    }) as unknown as SessionRequestMessage;
+
+  test("R6-01: a stored cursor whose stream is gone (an interrupted reset) is ignored when the session is opened again", async () => {
+    const clock = new ManualClock(1_000);
+    const host = createFakeHost();
+    const sid = "r6-01-partial-reset";
+    const task1 = [
+      msg("user", "TASK1 question"),
+      msg("assistant", "TASK1 answer"),
+    ];
+    const all = [...task1, msg("user", "TASK2 question")];
+    const first = createCairnPlugin({ clock });
+    const disposeFirst = await first.setup(host.ctx);
+    await host.runCommand(sid, "plan Two tasks.");
+    await host.runContext(host.makeContextEvent(sid, task1.slice()));
+    await host.runCommand(sid, "close Task 1 done");
+    await host.runContext(host.makeContextEvent(sid, all.slice()));
+    await disposeFirst?.();
+    // The reset died after removing the stream: only the cursor is left.
+    for (const key of [...host.storage.keys()]) {
+      if (key.startsWith("cairn:stream")) host.storage.delete(key);
+    }
+    expect(host.storage.has(`cairn:cursor:${sid}`)).toBe(true);
+
+    const second = createCairnPlugin({ clock });
+    const dispose = await second.setup(host.ctx);
+    try {
+      const idle = host.makeContextEvent(sid, all.slice());
+      await host.runContext(idle);
+      expect(JSON.stringify(idle.messages)).toContain("TASK1");
+      // Waking the session (a pin) opens it afresh: the stale cursor prunes nothing.
+      await host.runCommand(sid, "pin something");
+      const woken = host.makeContextEvent(sid, all.slice());
+      await host.runContext(woken);
+      const sent = JSON.stringify(woken.messages);
+      expect(sent).toContain("TASK1");
+      expect(sent).toContain("TASK2");
+    } finally {
+      await dispose?.();
+    }
+  });
+
+  test("R6-03: a parent's /cairn reset drops its idle children's kept snapshots", async () => {
+    const parents = new Map<string, string | undefined>([
+      ["r6-03-child", "r6-03-parent"],
+    ]);
+    const host = createFakeHost({ parents });
+    const plugin = createCairnPlugin({ clock: new ManualClock(1_000) });
+    const dispose = await plugin.setup(host.ctx);
+    try {
+      await host.runCommand("r6-03-parent", "plan PARENT_PLAN_MARKER");
+      await host.runContext(
+        host.makeContextEvent("r6-03-parent", [msg("user", "parent work")]),
+      );
+      await host.runCommand("r6-03-parent", "close parent task");
+      const childTurns = [msg("user", "child subtask")];
+      const before = host.makeContextEvent("r6-03-child", childTurns.slice());
+      await host.runContext(before);
+      expect(JSON.stringify(before.system)).toContain("PARENT_PLAN_MARKER");
+
+      await host.runCommand("r6-03-parent", "reset");
+      const after = host.makeContextEvent("r6-03-child", childTurns.slice());
+      await host.runContext(after);
+      expect(JSON.stringify(after.system)).not.toContain("PARENT_PLAN_MARKER");
+      expect(JSON.stringify(after.system)).not.toContain("cairn_restore");
+    } finally {
+      await dispose?.();
+    }
+  });
+});

@@ -402,6 +402,37 @@ describe("segmented event stream (R4-07)", () => {
     expect(seqsOf(await restarted.loadEvents(SEG_SID))).toEqual([1]);
   });
 
+  test("R6-01: clearSession removes the cursor and snapshot before the stream", async () => {
+    const { storage, map } = createRecordingStorage();
+    const store = new OpenCodeStorageSessionStore(storage);
+    await appendRange(store, 1, 70);
+    await store.saveCursor("seg-sess", {
+      activeTaskStartIndex: 4,
+      syncedMessageCount: 6,
+      lastObservedMessageCount: 6,
+      nextTurnSeq: 6,
+    });
+    map.set("cairn:snapshot:seg-sess", { stale: true });
+    // The process dies while removing the stream head.
+    const crashing: StorageLike = {
+      ...storage,
+      remove: async (key) => {
+        if (key === HEAD_KEY) {
+          throw new Error("simulated crash");
+        }
+        await storage.remove(key);
+      },
+    };
+    await expect(
+      new OpenCodeStorageSessionStore(crashing).clearSession(
+        SEG_SID,
+        "seg-sess",
+      ),
+    ).rejects.toThrow("simulated crash");
+    expect(map.has("cairn:cursor:seg-sess")).toBe(false);
+    expect(map.has("cairn:snapshot:seg-sess")).toBe(false);
+  });
+
   test("the storedEvents test helper reads the layout and notices a lost segment", async () => {
     const { storage, map } = createRecordingStorage();
     const store = new OpenCodeStorageSessionStore(storage);
