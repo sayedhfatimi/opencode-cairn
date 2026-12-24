@@ -3,6 +3,7 @@ import {
   type AtomicTurnGroup,
   type CanonicalSessionState,
   type ContextSession,
+  compactedTurnIds,
   type ReconcileOptions,
   type RequestProjection,
   reconcileRecordedTurns,
@@ -347,6 +348,15 @@ export interface SyncHostHistoryParams {
   readonly advanceFallback: "keep" | "end";
   /** The running converter's version (`OPENCODE_CONVERTER_VERSION`). */
   readonly converterVersion: number | undefined;
+  /**
+   * Called instead of throwing when core refuses a withdrawal; the sync goes ahead and the
+   * turns stay recorded as they were (the close sync passes one, as Pi's does). Without
+   * it, a refusal throws.
+   */
+  readonly onWithdrawError?: (
+    error: unknown,
+    turnIds: readonly TurnId[],
+  ) => void;
 }
 
 export interface SyncHostHistoryResult {
@@ -405,6 +415,24 @@ export async function syncHostHistory(
   const compactionPending =
     params.resolveCompaction && cursor.compactionPending === true;
   let recordedCount = 0;
+  // Turns a compaction replaced (a log from opencode-cairn 0.2.x): core never withdraws
+  // them, and a reverted-out one is left out of the comparison (RX-01).
+  const compacted = compactedTurnIds(state);
+  const comparison: ReconcileOptions = { ...HISTORY_COMPARISON, compacted };
+  /** Withdraws `ids` but the compacted ones; a refusal goes to `onWithdrawError`. */
+  const withdraw = async (ids: readonly TurnId[]): Promise<void> => {
+    const withdrawable = ids.filter((id) => !compacted.has(id));
+    if (withdrawable.length === 0) return;
+    if (params.onWithdrawError === undefined) {
+      await session.withdrawTurns(withdrawable);
+      return;
+    }
+    try {
+      await session.withdrawTurns(withdrawable);
+    } catch (err) {
+      params.onWithdrawError(err, withdrawable);
+    }
+  };
 
   const recordFrom = async (pos: number) => {
     const { turns, nextTurnSeq: seq } = toRecordedOpenCodeTurns(
@@ -452,7 +480,7 @@ export async function syncHostHistory(
         .filter((t) => t.taskId === state.activeTaskId)
         .map((t) => t.turnId);
       if (kept.length > 0) {
-        await session.withdrawTurns(kept);
+        await withdraw(kept);
       } else if (leading > 0) {
         // Old copies in a closed task stay its own: the new era starts after them.
         from = leading;
@@ -554,16 +582,13 @@ export async function syncHostHistory(
       eraChanged: floor !== turnSeqFloor,
     });
 
-  /** Withdraws the active task's turns from `activeLocal` and records from `pos`. */
+  /** Withdraws the active task's turns `ids` and records from `pos`. */
   const revert = async (
     pos: number,
-    activeLocal: number,
+    ids: readonly TurnId[],
     boundary: number,
   ): Promise<SyncHostHistoryResult> => {
-    const ids = active.slice(activeLocal).map((t) => t.turnId);
-    if (ids.length > 0) {
-      await session.withdrawTurns(ids);
-    }
+    await withdraw(ids);
     await recordFrom(pos);
     return resultInEra(boundary, {
       revertedAt: candidates[pos]?.msgIndex ?? visible.length,
@@ -587,7 +612,7 @@ export async function syncHostHistory(
     const cmp = reconcileRecordedTurns(
       active,
       candidates.slice(anchor),
-      HISTORY_COMPARISON,
+      comparison,
     );
     if (cmp.outcome === "matched") {
       await recordFrom(
@@ -599,8 +624,7 @@ export async function syncHostHistory(
       return resultInEra(boundary);
     }
     const at = anchor + cmp.matched;
-    // The active task's turns all have an index, so the recorded turn at the divergence
-    // is its `matched`-th.
+    // Nothing of the active task matched before the divergence.
     const local = cmp.matched;
     // Diverging at the active task's first turn with nothing the era recorded before it
     // (a list that starts afresh, e.g. a compaction whose flag was lost): unsure, so a new
@@ -632,7 +656,8 @@ export async function syncHostHistory(
     if (freshBefore && !(at === 0 && lonePrompt)) {
       return newEra(era);
     }
-    return revert(at, local, boundary);
+    // The active task's turns from the divergence on (core leaves compacted ones out).
+    return revert(at, cmp.withdrawable, boundary);
   }
 
   // No active turn in view: compare the closed tasks in order.
@@ -655,7 +680,7 @@ export async function syncHostHistory(
     const cmp = reconcileRecordedTurns(
       segment.turns,
       candidates.slice(pos),
-      HISTORY_COMPARISON,
+      comparison,
     );
     if (cmp.outcome === "diverged") {
       divergedAt = pos + cmp.matched;
@@ -685,7 +710,11 @@ export async function syncHostHistory(
     if (at === 0) {
       return newEra(era);
     }
-    return revert(at, 0, candidates[at]?.msgIndex ?? fromCursor);
+    return revert(
+      at,
+      active.map((t) => t.turnId),
+      candidates[at]?.msgIndex ?? fromCursor,
+    );
   }
 
   // An empty active task (a new task or session).
@@ -706,7 +735,7 @@ export async function syncHostHistory(
     // A revert's first hook shows only the new prompt after the divergence; more than
     // that is a closed task that no longer compares (an artefact): keep the cursor's start.
     if (candidates.slice(at).every((c) => c.turnGroup.kind === "user_turn")) {
-      return revert(at, 0, candidates[at]?.msgIndex ?? fromCursor);
+      return revert(at, [], candidates[at]?.msgIndex ?? fromCursor);
     }
     await recordFrom(Math.max(positionAt(candidates, fromCursor), resumeFloor));
     return resultInEra(fromCursor);

@@ -4,6 +4,7 @@ import type {
   SessionRequestMessage,
 } from "@opencode/plugin/promise/session";
 import { ManualClock } from "@sayedhfatimi/cairn/adapters/memory";
+import { ContextSession } from "@sayedhfatimi/cairn/core";
 import { syncHostHistory } from "../src/history-sync.js";
 import { createCairnPlugin } from "../src/plugin.js";
 import { projectOpenCodeContext } from "../src/projector.js";
@@ -670,6 +671,180 @@ describe("a lost cursor write after an era change (R4-02)", () => {
       "A2",
       "Q3",
     ]);
+  });
+});
+
+describe("a revert across a compaction span (RX-01, RX-02)", () => {
+  /**
+   * u1 a1 u2 a2 u3 recorded by a first plugin process; a `CompactionRecorded` over a1 and
+   * u2 is appended to its log (as opencode-cairn 0.2.x wrote it); a second process resumes.
+   */
+  async function compactedLog(sid: string) {
+    const host = createFakeHost();
+    const first = createCairnPlugin({ clock: new ManualClock(1_000) });
+    const disposeFirst = await first.setup(host.ctx);
+    await host.runCommand(sid, "plan Survive a legacy compaction.");
+    const run = async (messages: SessionRequestMessage[]) => {
+      const event = host.makeContextEvent(sid, messages.slice());
+      await host.runContext(event);
+      return event;
+    };
+    await run([userMsg("u1")]);
+    await run([userMsg("u1"), assistantMsg("a1"), userMsg("u2")]);
+    await run([
+      userMsg("u1"),
+      assistantMsg("a1"),
+      userMsg("u2"),
+      assistantMsg("a2"),
+      userMsg("u3"),
+    ]);
+    await disposeFirst?.();
+
+    const events = storedEvents<{
+      readonly seq: number;
+      readonly type: string;
+      readonly taskId?: string;
+      readonly timestamp: number;
+      readonly schemaVersion: number;
+    }>(host.storage, sid) as NonNullable<
+      ReturnType<typeof storedEvents<{ readonly seq: number }>>
+    > as unknown as Array<{
+      readonly seq: number;
+      readonly type: string;
+      readonly taskId?: string;
+      readonly timestamp: number;
+      readonly schemaVersion: number;
+    }>;
+    const last = events[events.length - 1] as (typeof events)[number];
+    const taskId = events.find((e) => e.type === "TaskStarted")?.taskId;
+    const store = new OpenCodeStorageSessionStore(
+      (host.ctx as unknown as { storage: never }).storage,
+    );
+    await store.appendEvents(sid as never, last.seq, [
+      {
+        type: "CompactionRecorded",
+        eventId: "evt-legacy-compaction",
+        seq: last.seq + 1,
+        timestamp: last.timestamp + 1,
+        schemaVersion: last.schemaVersion,
+        compactionId: "cmp-legacy-1",
+        taskId,
+        replacedTurnIds: ["oc-t2-m1", "oc-t3-m2"],
+        summaryText: "a1 and u2, summarised",
+        provenanceTurnIds: ["oc-t2-m1", "oc-t3-m2"],
+      } as never,
+    ]);
+
+    const second = createCairnPlugin({ clock: new ManualClock(2_000) });
+    const dispose = await second.setup(host.ctx);
+    disposers.push(async () => {
+      await dispose?.();
+    });
+    return { host, run };
+  }
+
+  test("an edit at a compacted turn: the hooks no longer fail open, the edit is recorded, the close succeeds, and later hooks withdraw nothing more", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    disposers.push(async () => {
+      warn.mockRestore();
+    });
+    const sid = "rx-01-compacted-revert";
+    const { host, run } = await compactedLog(sid);
+    const edited = [userMsg("u1"), assistantMsg("a1"), userMsg("u2 RETYPED")];
+    await run(edited);
+    await run([...edited, assistantMsg("a2b")]);
+    await run([...edited, assistantMsg("a2b"), userMsg("u3b")]);
+    await run([
+      ...edited,
+      assistantMsg("a2b"),
+      userMsg("u3b"),
+      assistantMsg("a3b"),
+    ]);
+    const failedOpen = warn.mock.calls.filter((call) =>
+      String(call[0]).includes("failed open"),
+    );
+    expect(failedOpen).toEqual([]);
+    expect(withdrawnIds(host, sid)).toEqual(["oc-t4-m3", "oc-t5-m4"]);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["u2 RETYPED", "a2b", "u3b", "a3b"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+    const out = await host.runCommand(sid, "close edited");
+    expect(out.startsWith("[cairn error]")).toBe(false);
+    expect(out).toContain("ref: cairn://");
+  });
+
+  test("the close sync goes ahead when core refuses a withdrawal", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    disposers.push(async () => {
+      warn.mockRestore();
+    });
+    const { host, context, restore } = await setup();
+    const sid = "rx-01-close-refusal";
+    await host.runCommand(sid, "plan Close through a refusal.");
+    await context(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")]);
+    const refuse = spyOn(
+      ContextSession.prototype,
+      "withdrawTurns",
+    ).mockImplementation(async () => {
+      throw new Error("refused by core");
+    });
+    disposers.push(async () => {
+      refuse.mockRestore();
+    });
+    // The revert's hook fails open (its withdrawal is refused); the close then syncs the
+    // same list, and goes ahead.
+    await context(sid, [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q2 EDITED"),
+    ]);
+    const out = await host.runCommand(sid, "close edited");
+    refuse.mockRestore();
+    expect(out.startsWith("[cairn error]")).toBe(false);
+    const ref = out.match(/ref: (cairn:\/\/[^,)\s]+)/)?.[1] ?? "";
+    expect(await restore(sid, ref)).toContain("Q2 EDITED");
+    expect(
+      warn.mock.calls.some((call) =>
+        String(call[0]).includes("close sync could not withdraw"),
+      ),
+    ).toBe(true);
+  });
+
+  test("RX-02: a failed hook still strips /cairn control notices from the request", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    disposers.push(async () => {
+      warn.mockRestore();
+    });
+    const { host } = await setup();
+    const sid = "rx-02-control";
+    await host.runCommand(sid, "plan Fail open cleanly.");
+    const storage = (
+      host.ctx as unknown as {
+        storage: { get: (k: string) => Promise<unknown> };
+      }
+    ).storage;
+    const get = storage.get;
+    storage.get = async (key: string) => {
+      if (key.startsWith("cairn:cursor:")) {
+        throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" });
+      }
+      return get(key);
+    };
+    const event = host.makeContextEvent(sid, [
+      userMsg("Q1"),
+      userMsg("cairn state: SECRET-INSPECT-DUMP", { cairnControl: true }),
+      assistantMsg("A1"),
+    ]);
+    await host.runContext(event);
+    storage.get = get;
+    expect(
+      warn.mock.calls.some((call) => String(call[0]).includes("failed open")),
+    ).toBe(true);
+    const sent = JSON.stringify(event.messages);
+    expect(sent).not.toContain("SECRET-INSPECT-DUMP");
+    expect(sent).toContain("Q1");
+    expect(sent).toContain("A1");
   });
 });
 
