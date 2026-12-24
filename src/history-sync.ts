@@ -376,10 +376,12 @@ export interface SyncHostHistoryResult {
  * - a divergence at d ≥ 1: a revert. The active task's turns from d are withdrawn and the
  *   list is recorded from d; a divergence before the active task's start (a revert across
  *   a close) moves its start back to d, and the closed task keeps its stub and archive;
- * - a pending compaction is resolved first, strictly (no drift): applied unless the list
+ * - an era a sync started but whose cursor write was lost (a compaction resolved, a first
+ *   prompt edited) is recognised on every path by the turns it recorded after the era's
+ *   last index reset, when the list starts with them: the era is cut before them;
+ * - a pending compaction is resolved next, strictly (no drift): applied unless the list
  *   still starts with the era's earliest recorded turn and holds its latest one; applied
- *   means a new era (see `newEra`); a hook that already resolved it but lost its cursor
- *   write is recognised by the turns it recorded after the index reset;
+ *   means a new era (see `newEra`);
  * - a divergence at 0, or at the active task's first turn with nothing the era recorded
  *   before it (other than a lone first prompt retyped in place): a new era. The
  *   turn floor is raised, indices restart and the whole list is recorded into the active
@@ -478,54 +480,60 @@ export async function syncHostHistory(
     return result(fromCursor, { turnSeqFloor: floor });
   }
 
-  // A pending compaction is resolved first, strictly (no drift): OpenCode puts its
-  // checkpoint first, so the list was not compacted only if it still starts with the
-  // era's earliest recorded turn and holds its latest one.
+  // An era cut is derived from the log on every path (R4-02): a sync that started a new
+  // era (a compaction resolved, a first prompt edited) but lost its cursor write left the
+  // floor behind it. Its turns are the ones recorded after the era's last index reset,
+  // from the list's first message: the list starts with them, or (a close's slice that
+  // leaves out a trailing prompt) is a prefix of them, compared strictly. The era is cut
+  // just before them.
   let floor = turnSeqFloor;
-  if (compactionPending) {
+  const indexedEra = collectEraTurns(state, floor).filter(
+    (t) => t.msgIndex !== undefined,
+  );
+  const resolvedTail = recordedSinceIndexReset(indexedEra);
+  const recoveredCut =
+    resolvedTail.length > 0 &&
+    resolvedTail.length < indexedEra.length &&
+    candidates[0] !== undefined &&
+    resolvedTail[0]?.msgIndex === candidates[0].msgIndex &&
+    resolvedTail.every((turn, i) => {
+      const candidate = candidates[i];
+      return (
+        candidate === undefined ||
+        turnGroupsEquivalent(
+          turn.turnGroup,
+          candidate.turnGroup,
+          STRICT_COMPARISON,
+        )
+      );
+    });
+  if (recoveredCut) {
+    floor = (resolvedTail[0] as EraTurn).turnSeq - 1;
+  }
+
+  // A pending compaction is resolved next, strictly (no drift): OpenCode puts its
+  // checkpoint first, so the list was not compacted only if it still starts with the
+  // era's earliest recorded turn and holds its latest one. (A recovered cut means a hook
+  // already resolved it.)
+  if (compactionPending && !recoveredCut) {
     const pendingEra = collectEraTurns(state, floor);
     const indexed = pendingEra.filter((t) => t.msgIndex !== undefined);
-    const resolvedTail = recordedSinceIndexReset(indexed);
     const earliest = indexed[0];
     const latest = indexed[indexed.length - 1];
-    if (
-      resolvedTail.length > 0 &&
-      resolvedTail.length < indexed.length &&
-      resolvedTail.every((turn, i) => {
-        const candidate = candidates[i];
-        return (
-          candidate !== undefined &&
-          turnGroupsEquivalent(
-            turn.turnGroup,
-            candidate.turnGroup,
-            STRICT_COMPARISON,
-          )
-        );
-      })
-    ) {
-      // A hook already resolved it (its cursor write was lost): the list starts with the
-      // turns it recorded after the index reset. Cut the era just before them.
-      floor = (resolvedTail[0] as EraTurn).turnSeq - 1;
-    } else {
-      const notApplied =
-        earliest !== undefined &&
-        latest !== undefined &&
-        candidates[0] !== undefined &&
-        turnGroupsEquivalent(
-          earliest.turnGroup,
-          candidates[0].turnGroup,
-          STRICT_COMPARISON,
-        ) &&
-        candidates.some((c) =>
-          turnGroupsEquivalent(
-            latest.turnGroup,
-            c.turnGroup,
-            STRICT_COMPARISON,
-          ),
-        );
-      if (earliest !== undefined && !notApplied) {
-        return newEra(pendingEra);
-      }
+    const notApplied =
+      earliest !== undefined &&
+      latest !== undefined &&
+      candidates[0] !== undefined &&
+      turnGroupsEquivalent(
+        earliest.turnGroup,
+        candidates[0].turnGroup,
+        STRICT_COMPARISON,
+      ) &&
+      candidates.some((c) =>
+        turnGroupsEquivalent(latest.turnGroup, c.turnGroup, STRICT_COMPARISON),
+      );
+    if (earliest !== undefined && !notApplied) {
+      return newEra(pendingEra);
     }
   }
 

@@ -541,6 +541,138 @@ describe("lost cursor write (RX-03)", () => {
   });
 });
 
+describe("a lost cursor write after an era change (R4-02)", () => {
+  const CHECKPOINT = "<conversation-checkpoint>S";
+
+  /** Q1 A1 Q2 A2 recorded, a compaction, then the hook that resolves it loses its write. */
+  async function compactedWithLostWrite(sid: string) {
+    quietWarnings();
+    const harness = await setup();
+    const { host, context, compact } = harness;
+    await host.runCommand(sid, "plan Survive compaction.");
+    const before = [
+      userMsg("Q1"),
+      assistantMsg("A1"),
+      userMsg("Q2"),
+      assistantMsg("A2"),
+    ];
+    await context(sid, before);
+    await compact(sid, before);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    await context(sid, [userMsg(CHECKPOINT), userMsg("Q3")]);
+    failing.on = false;
+    return harness;
+  }
+
+  test("T3: a model close right after it records the new era once", async () => {
+    const sid = "r4-02-t3";
+    const { host, restore } = await compactedWithLostWrite(sid);
+    const out = await host.runTool(sid, "cairn_close_task", {
+      stubLine: "compacted task done",
+    });
+    const ref = out.match(/(cairn:\/\/[^\s,)"]+)/)?.[1] ?? "";
+    const archive = await restore(sid, ref);
+    expect(occurrences(archive, CHECKPOINT)).toBe(1);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q1", "A1", "Q2", "A2", CHECKPOINT, "Q3"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("T3b: a human close right after it records the new era once", async () => {
+    const sid = "r4-02-t3b";
+    const { host, close, restore, context } = await compactedWithLostWrite(sid);
+    const ref = await close(sid, "compacted task done");
+    const archive = await restore(sid, ref);
+    for (const text of ["Q1", "Q2", CHECKPOINT, "Q3"]) {
+      expect(occurrences(archive, text)).toBe(1);
+    }
+    const sent = await context(sid, [
+      userMsg(CHECKPOINT),
+      userMsg("Q3"),
+      assistantMsg("A3"),
+      userMsg("Q4"),
+    ]);
+    expect(sent).toContain("Q4");
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q1", "A1", "Q2", "A2", CHECKPOINT, "Q3", "Q4"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("T3c: a second compaction right after it records the new era once", async () => {
+    const sid = "r4-02-t3c";
+    const { host, compact, context } = await compactedWithLostWrite(sid);
+    await compact(sid, [
+      userMsg(CHECKPOINT),
+      userMsg("Q3"),
+      assistantMsg("A3"),
+    ]);
+    await context(sid, [userMsg("<conversation-checkpoint>S2"), userMsg("Q4")]);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q1", "A1", "Q2", "A2", CHECKPOINT, "Q3", "A3", "Q4"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("T4: an edited first prompt (a new era) whose hook loses its write is recorded once", async () => {
+    quietWarnings();
+    const { host, context } = await setup();
+    const sid = "r4-02-t4";
+    await host.runCommand(sid, "plan Edit the first prompt.");
+    const call = assistantToolCallMsg("c1", "read", { path: "a.ts" });
+    const result = toolResultMsg("c1", "read", "contents");
+    await context(sid, [userMsg("Q1")]);
+    await context(sid, [userMsg("Q1"), call, result]);
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    await context(sid, [userMsg("Q1-EDITED")]);
+    failing.on = false;
+    await context(sid, [
+      userMsg("Q1-EDITED"),
+      call,
+      result,
+      assistantMsg("A2"),
+      userMsg("Q3"),
+    ]);
+    expect(recordedTexts(host, sid)).toEqual([
+      "Q1",
+      "Calling read",
+      "Q1-EDITED",
+      "Calling read",
+      "A2",
+      "Q3",
+    ]);
+  });
+
+  test("T4b: the same edit with every write kept (unchanged)", async () => {
+    const { host, context } = await setup();
+    const sid = "r4-02-t4b";
+    await host.runCommand(sid, "plan Edit the first prompt.");
+    const call = assistantToolCallMsg("c1", "read", { path: "a.ts" });
+    const result = toolResultMsg("c1", "read", "contents");
+    await context(sid, [userMsg("Q1")]);
+    await context(sid, [userMsg("Q1"), call, result]);
+    await context(sid, [userMsg("Q1-EDITED")]);
+    await context(sid, [
+      userMsg("Q1-EDITED"),
+      call,
+      result,
+      assistantMsg("A2"),
+      userMsg("Q3"),
+    ]);
+    expect(recordedTexts(host, sid)).toEqual([
+      "Q1",
+      "Calling read",
+      "Q1-EDITED",
+      "Calling read",
+      "A2",
+      "Q3",
+    ]);
+  });
+});
+
 describe("converter version", () => {
   async function seeded() {
     const { storage, map } = createMemoryStorage();
