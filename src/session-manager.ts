@@ -664,6 +664,11 @@ export class CairnSessionManager {
     const cairnId = toCairnSessionId(sessionID);
     const { provider, fromCatalog } = await this.buildProvider(modelId);
     const exists = await this.store.exists(cairnId);
+    if (!exists) {
+      // A cursor without its stream (an interrupted reset, R6-01) describes a session
+      // that no longer exists: the new one starts from the default cursor.
+      await this.store.removeCursor(sessionID);
+    }
     // No `snapshotIntervalEvents`: automatic snapshots are off (R4-07). A full-state
     // snapshot is about as large as the stream, so writing one every N events made storage
     // quadratic; resume replays the segmented log, and an existing snapshot is still used.
@@ -705,7 +710,14 @@ export class CairnSessionManager {
     return this.getCachedOrOpen(sessionID, modelId);
   }
 
+  /** The stored cursor; the default one while the session has no stream (R6-01). */
   async loadCursor(sessionID: string): Promise<OpenCodeSessionCursor> {
+    if (
+      !this.sessions.has(sessionID) &&
+      !(await this.store.exists(toCairnSessionId(sessionID)))
+    ) {
+      return { ...DEFAULT_OPENCODE_CURSOR };
+    }
     return this.store.loadCursor(sessionID);
   }
 
@@ -1134,6 +1146,13 @@ export class CairnSessionManager {
     this.modelCloseObserved.delete(sessionID);
     this.hostArchivedSessions.delete(sessionID);
     this.childInheritance.delete(sessionID);
+    // Children keep a snapshot of this session's Zones 2–3 (R6-03): drop those taken from
+    // it, so they take a fresh one (or none) on their next hook.
+    for (const [childID, kept] of [...this.childInheritance]) {
+      if (kept.context.parentSessionId === sessionID) {
+        this.childInheritance.delete(childID);
+      }
+    }
     await this.store.clearSession(toCairnSessionId(sessionID), sessionID);
   }
 

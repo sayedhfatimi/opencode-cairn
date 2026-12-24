@@ -444,14 +444,33 @@ export class OpenCodeStorageSessionStore implements SessionStore {
     });
   }
 
+  /** Removes the stored cursor of `sessionID` (a no-op when there is none). */
+  async removeCursor(sessionID: string): Promise<void> {
+    const key = this.cursorKey(sessionID);
+    await this.writeLocks.run(key, async () => {
+      await this.storage.remove(key);
+    });
+  }
+
+  /**
+   * Removes the session's cursor, snapshot and stream, in that order (R6-01): a reset
+   * interrupted part way never leaves a cursor without its stream, whose stale boundary
+   * would prune closed tasks with no stub or archive behind them.
+   */
   async clearSession(
     sessionId: SessionId,
     rawSessionID?: string,
   ): Promise<void> {
     const cursorSessionID = rawSessionID ?? String(sessionId);
+    // Under the stream's lock, so a load or append queued after the clear sees it done.
+    // (Only here is another key's lock taken inside the stream's: no lock-order cycle.)
     await this.writeLocks.run(this.streamKey(sessionId), async () => {
+      await this.removeCursor(cursorSessionID);
+      await this.writeLocks.run(this.snapshotKey(sessionId), async () => {
+        await this.storage.remove(this.snapshotKey(sessionId));
+      });
       const raw = await this.storage.get(this.streamKey(sessionId));
-      // The head goes first: it is the commit point, so a crash after it leaves only
+      // Of the stream, the head goes first: it is the commit point, so a crash after it leaves only
       // orphan segments, which are never read and are overwritten from 0 on reuse.
       await this.storage.remove(this.streamKey(sessionId));
       if (isStreamHead(raw)) {
@@ -460,12 +479,6 @@ export class OpenCodeStorageSessionStore implements SessionStore {
           await this.storage.remove(this.segmentKey(sessionId, index));
         }
       }
-    });
-    await this.writeLocks.run(this.snapshotKey(sessionId), async () => {
-      await this.storage.remove(this.snapshotKey(sessionId));
-    });
-    await this.writeLocks.run(this.cursorKey(cursorSessionID), async () => {
-      await this.storage.remove(this.cursorKey(cursorSessionID));
     });
   }
 }
