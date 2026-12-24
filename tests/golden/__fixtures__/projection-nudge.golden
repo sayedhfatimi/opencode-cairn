@@ -110,7 +110,8 @@
       "lastModelId": "anthropic/claude-sonnet-5-5",
       "nudgedTaskId": "task-mywpiww0-1-0zik0zj",
       "nudgedMsgIndex": 0,
-      "nudgedMessage": "Context window management (autonomous mode): Zone 4 working context has reached the 40-token threshold (compaction threshold: 48000). At the end of a self-contained phase or before starting a new phase, save durable cross-phase facts or contracts with cairn_pin (or update/remove rolling status pins with cairn_supersede_pin / cairn_unpin instead of stacking duplicates) and call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore)."
+      "nudgedMessage": "Context window management (autonomous mode): Zone 4 working context has reached the 40-token threshold (compaction threshold: 48000). At the end of a self-contained phase or before starting a new phase, save durable cross-phase facts or contracts with cairn_pin (or update/remove rolling status pins with cairn_supersede_pin / cairn_unpin instead of stacking duplicates) and call cairn_close_task with a concise stub to prune working history losslessly (archived turns remain searchable via cairn_restore).",
+      "converterVersion": 1
     }
   },
   {

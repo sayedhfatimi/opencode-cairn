@@ -6,6 +6,7 @@
     "nextTurnSeq": 6,
     "turnSeqFloor": 0,
     "lastModelId": "anthropic/claude-sonnet-5-5",
+    "converterVersion": 1,
     "pendingBoundaryAdvance": true
   },
   "cairn:stream-seg:oc-gold-store:0": {

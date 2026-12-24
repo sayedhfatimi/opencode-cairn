@@ -1,5 +1,6 @@
 import type { SessionRequestMessage } from "@opencode/plugin/promise/session";
 import {
+  ABORTED_TOOL_RESULT_TEXT,
   type AtomicTurnGroup,
   asToolCallId,
   type ContextSession,
@@ -236,21 +237,33 @@ function toToolResultBlock(part: OpenCodeToolResultPart): ToolResultBlock {
   };
 }
 
+/** The result of a call that never got one (aborted, or skipped), as Pi records it. */
+function abortedToolResultBlock(callId: string): ToolResultBlock {
+  return {
+    kind: "tool_result",
+    toolCallId: asToolCallId(toCairnToolCallIdSegment(callId)),
+    content: ABORTED_TOOL_RESULT_TEXT,
+    isError: true,
+  };
+}
+
 /**
  * Scans the `tool` messages (skipping control markers) that follow the assistant message
- * at `assistantIndex`, keyed by raw OpenCode tool-call id (a later result wins).
- * `endIndex` is the first message after them.
+ * at `assistantIndex`, keyed by raw OpenCode tool-call id (a later result wins): final
+ * results in `resultsById`, a `running` result (not final: OpenCode delivers the final one
+ * in a later tool message) in `runningById` (the first one per call). `endIndex` is the
+ * first message after them.
  */
 function collectFollowingToolResults(
   messages: readonly SessionRequestMessage[],
   assistantIndex: number,
 ): {
   readonly resultsById: ReadonlyMap<string, ToolResultBlock>;
-  readonly hasRunningResult: boolean;
+  readonly runningById: ReadonlyMap<string, ToolResultBlock>;
   readonly endIndex: number;
 } {
   const resultsById = new Map<string, ToolResultBlock>();
-  let hasRunningResult = false;
+  const runningById = new Map<string, ToolResultBlock>();
   let j = assistantIndex + 1;
   while (j < messages.length) {
     const candidate = messages[j];
@@ -263,7 +276,9 @@ function collectFollowingToolResults(
     for (const part of candidate.content) {
       if (part.type === "tool-result") {
         if (isRunningToolPart(part)) {
-          hasRunningResult = true;
+          if (!runningById.has(part.id)) {
+            runningById.set(part.id, toToolResultBlock(part));
+          }
           continue;
         }
         resultsById.set(part.id, toToolResultBlock(part));
@@ -271,7 +286,29 @@ function collectFollowingToolResults(
     }
     j += 1;
   }
-  return { resultsById, hasRunningResult, endIndex: j };
+  return { resultsById, runningById, endIndex: j };
+}
+
+/** The first final (not `running`) result for `callId` in a tool message from `from` on. */
+function findLaterFinalResult(
+  messages: readonly SessionRequestMessage[],
+  from: number,
+  callId: string,
+): ToolResultBlock | undefined {
+  for (let j = from; j < messages.length; j += 1) {
+    const message = messages[j];
+    if (message?.role !== "tool") continue;
+    for (const part of message.content) {
+      if (
+        part.type === "tool-result" &&
+        part.id === callId &&
+        !isRunningToolPart(part)
+      ) {
+        return toToolResultBlock(part);
+      }
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -385,27 +422,32 @@ export function convertOpenCodeMessagesToCandidates(
         continue;
       }
 
-      const { resultsById, hasRunningResult, endIndex } =
+      const { resultsById, runningById, endIndex } =
         collectFollowingToolResults(messages, i);
-      const allPaired =
-        !hasRunningResult &&
-        toolCalls.every((call) => resultsById.has(call.id));
-      if (!allPaired) {
-        // Only wait when at the tail of the message list (tool execution still in flight).
-        // If subsequent messages already arrived, treat the orphaned call as aborted so
-        // syncedMessageCount never wedges permanently.
-        if (endIndex >= messages.length) {
-          break;
-        }
-        pushTextTurn("assistant_turn", i, endIndex, extractTextBlocks(msg));
-        i = endIndex;
-        continue;
+      const missing = toolCalls.filter((call) => !resultsById.has(call.id));
+      // Only wait when at the tail of the message list (tool execution still in flight).
+      if (missing.length > 0 && endIndex >= messages.length) {
+        break;
+      }
+      // Later messages arrived (R4-03): the exchange is kept. A `running` call takes its
+      // final result from a later tool message when one is in view, else the running
+      // result's content (a final result arriving after the exchange was recorded stays
+      // out of the archive: recording is append-only). A call with no result at all was
+      // aborted or skipped. Never waiting here keeps syncedMessageCount from wedging.
+      const paired = new Map(resultsById);
+      for (const call of missing) {
+        paired.set(
+          call.id,
+          findLaterFinalResult(messages, endIndex, call.id) ??
+            runningById.get(call.id) ??
+            abortedToolResultBlock(call.id),
+        );
       }
 
       const preamble = extractTextBlocks(msg);
       const { toolUses, toolResults } = buildToolExchangeBlocks(
         toolCalls,
-        resultsById,
+        paired,
       );
       if (toolUses.length > 0) {
         candidates.push({

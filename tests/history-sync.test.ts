@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type {
   SessionCompaction,
   SessionRequestMessage,
@@ -11,7 +13,10 @@ import { projectOpenCodeContext } from "../src/projector.js";
 import { OpenCodeSummarizer } from "../src/provider-bridge.js";
 import { CairnSessionManager } from "../src/session-manager.js";
 import { OpenCodeStorageSessionStore } from "../src/storage-store.js";
-import type { OpenCodeSessionCursor } from "../src/types.js";
+import {
+  OPENCODE_CONVERTER_VERSION,
+  type OpenCodeSessionCursor,
+} from "../src/types.js";
 import {
   assistantMsg,
   assistantToolCallMsg,
@@ -848,6 +853,119 @@ describe("a revert across a compaction span (RX-01, RX-02)", () => {
   });
 });
 
+describe("partly answered and running tool calls (R4-03)", () => {
+  function callMsg(
+    text: string,
+    ids: readonly string[],
+  ): SessionRequestMessage {
+    return {
+      role: "assistant",
+      content: [
+        { type: "text", text },
+        ...ids.map((id) => ({
+          type: "tool-call",
+          id,
+          name: "bash",
+          input: { id },
+        })),
+      ],
+    } as unknown as SessionRequestMessage;
+  }
+  function resultMsg(
+    id: string,
+    value: string,
+    running = false,
+  ): SessionRequestMessage {
+    return {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          id,
+          name: "bash",
+          ...(running ? { running: true } : {}),
+          result: { type: "text", value },
+        },
+      ],
+    } as unknown as SessionRequestMessage;
+  }
+  const ABORTED = "Tool execution was aborted or skipped.";
+
+  test("a partly answered exchange keeps its result; the missing one gets the aborted placeholder", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "r4-03-partial";
+    await host.runCommand(sid, "plan Keep partial results.");
+    await context(sid, [
+      userMsg("Q1"),
+      callMsg("Calling two", ["c1", "c2"]),
+      resultMsg("c1", "RESULT-ONE"),
+      userMsg("Q2"),
+    ]);
+    const archive = await restore(sid, await close(sid, "partial"));
+    expect(archive).toContain("RESULT-ONE");
+    expect(archive).toContain(ABORTED);
+    expect(occurrences(archive, "Calling two")).toBe(1);
+  });
+
+  test("a running call whose final result is in view when recorded is recorded once, with the final result", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "r4-03-final-in-view";
+    await host.runCommand(sid, "plan Async tools.");
+    const head = [
+      userMsg("Q1"),
+      callMsg("Starting a long tool.", ["c-run"]),
+      resultMsg("c-run", "STARTED", true),
+    ];
+    await context(sid, head);
+    const full = [
+      ...head,
+      assistantMsg("Meanwhile."),
+      resultMsg("c-run", "FINAL-DONE"),
+      assistantMsg("Done."),
+    ];
+    await context(sid, full);
+    await context(sid, [...full, userMsg("Q2")]);
+    const archive = await restore(sid, await close(sid, "async"));
+    expect(occurrences(archive, "FINAL-DONE")).toBe(1);
+    expect(archive).not.toContain("STARTED");
+    expect(occurrences(archive, "Starting a long tool.")).toBe(1);
+    expect(withdrawnIds(host, sid)).toEqual([]);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Starting a long tool.", "Meanwhile.", "Done."]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("a running call recorded before its final result keeps the running content, once (documented limit)", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "r4-03-forced";
+    await host.runCommand(sid, "plan Async tools.");
+    const head = [
+      userMsg("Q1"),
+      callMsg("Starting a long tool.", ["c-run"]),
+      resultMsg("c-run", "STARTED", true),
+      assistantMsg("Meanwhile."),
+    ];
+    await context(sid, head);
+    const full = [
+      ...head,
+      resultMsg("c-run", "FINAL-DONE"),
+      assistantMsg("Done."),
+    ];
+    await context(sid, full);
+    await context(sid, [...full, userMsg("Q2")]);
+    const archive = await restore(sid, await close(sid, "async"));
+    expect(occurrences(archive, "STARTED")).toBe(1);
+    expect(archive).not.toContain("FINAL-DONE");
+    expect(occurrences(archive, "Starting a long tool.")).toBe(1);
+    expect(withdrawnIds(host, sid)).toEqual([]);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Starting a long tool.", "Meanwhile.", "Done.", "Q2"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+});
+
 describe("converter version", () => {
   async function seeded() {
     const { storage, map } = createMemoryStorage();
@@ -894,8 +1012,8 @@ describe("converter version", () => {
         : t.turnGroup.content.map((b) => b.text).join("\n"),
     );
     expect(texts).toEqual(["Q1", "A1", "Q2"]);
-    // The running converter (no version) is written back as absent.
-    expect("converterVersion" in result.cursor).toBe(false);
+    // The running converter's version is written back.
+    expect(result.cursor.converterVersion).toBe(OPENCODE_CONVERTER_VERSION);
   });
 
   test("a running converter with a new version adopts an unversioned log and writes its version", async () => {
@@ -941,6 +1059,75 @@ describe("converter version", () => {
         : t.turnGroup.content.map((b) => b.text).join("\n"),
     );
     expect(texts).toEqual(["Q1", "A1", "Q2", "A2"]);
+  });
+
+  test("adopting a v0.11 log (converter 1) never reuses a turn id already in the log", async () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dir,
+          "golden",
+          "__fixtures__",
+          "persisted-storage-v0.11.golden",
+        ),
+        "utf8",
+      ),
+    ) as Record<string, unknown>;
+    const sid = "oc-gold-store";
+    // As stored, and with a cursor whose later writes were lost (turn sequence behind).
+    for (const lagging of [false, true]) {
+      const { host, context } = await setup();
+      for (const [key, value] of Object.entries(fixture)) {
+        host.storage.set(key, structuredClone(value));
+      }
+      const cursorKey = `cairn:cursor:${sid}`;
+      const stored = host.storage.get(cursorKey) as OpenCodeSessionCursor;
+      expect("converterVersion" in stored).toBe(false);
+      if (lagging) {
+        host.storage.set(cursorKey, { ...stored, nextTurnSeq: 2 });
+      }
+      const idsBefore = eventsOf(host, sid)
+        .filter((e) => e.type === "TurnRecorded")
+        .map((e) => e.turnGroup?.turnId ?? "");
+      const maxSeqBefore = Math.max(
+        ...idsBefore.map((id) => Number(/^oc-t(\d+)-/.exec(id)?.[1] ?? 0)),
+      );
+
+      // The golden's short list first (nothing recorded: the adopted log resumes at the
+      // cursor's count), then the host's full list as it grows, a close, and more.
+      await context(sid, [userMsg("Task 4 after reload.")]);
+      const filler = Array.from({ length: 8 }, (_, i) =>
+        i % 2 === 0 ? userMsg(`old Q${i}`) : assistantMsg(`old A${i}`),
+      );
+      const grown = [
+        ...filler,
+        userMsg("Q-new-1"),
+        assistantMsg("A-new-1"),
+        userMsg("Q-new-2"),
+      ];
+      await context(sid, grown.slice(0, 9));
+      await context(sid, grown.slice(0, 10));
+      await context(sid, grown);
+      await host.runCommand(sid, "close after the upgrade");
+      await context(sid, [
+        ...grown,
+        assistantMsg("A-new-2"),
+        userMsg("Q-new-3"),
+      ]);
+
+      const ids = eventsOf(host, sid)
+        .filter((e) => e.type === "TurnRecorded")
+        .map((e) => e.turnGroup?.turnId ?? "");
+      expect(ids.length).toBeGreaterThan(idsBefore.length);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids.slice(idsBefore.length)) {
+        const seq = Number(/^oc-t(\d+)-/.exec(id)?.[1] ?? -1);
+        expect(seq).toBeGreaterThan(maxSeqBefore);
+      }
+      expect(cursorOf(host, sid).converterVersion).toBe(
+        OPENCODE_CONVERTER_VERSION,
+      );
+    }
   });
 
   test("the cursor keeps converterVersion and compactionPending through storage", async () => {
@@ -1762,7 +1949,7 @@ describe("converter adoption on the close and pre-compaction paths", () => {
     const ref1 = await close(sid, "task 1 done");
     const cursor = cursorOf(host, sid);
     expect(cursor.turnSeqFloor).toBe(2);
-    expect("converterVersion" in cursor).toBe(false);
+    expect(cursor.converterVersion).toBe(OPENCODE_CONVERTER_VERSION);
     const sent = await context(sid, [
       userMsg("Q1"),
       assistantMsg("A1"),
@@ -1788,7 +1975,7 @@ describe("converter adoption on the close and pre-compaction paths", () => {
     await compact(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")]);
     const cursor = cursorOf(host, sid);
     expect(cursor.turnSeqFloor).toBe(2);
-    expect("converterVersion" in cursor).toBe(false);
+    expect(cursor.converterVersion).toBe(OPENCODE_CONVERTER_VERSION);
     expect(cursor.compactionPending).toBe(true);
     expect(countOf(recordedTexts(host, sid), "Q2")).toBe(1);
   });
@@ -2032,7 +2219,7 @@ describe("history sync final round", () => {
       nowMs: 3_000,
       resolveCompaction: true,
       advanceFallback: "keep",
-      converterVersion: undefined,
+      converterVersion: OPENCODE_CONVERTER_VERSION,
     });
     expect(sync.eraChanged).toBe(true);
     expect(sync.turnSeqFloor).toBe(3);
