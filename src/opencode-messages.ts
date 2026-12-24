@@ -362,6 +362,13 @@ export interface OpenCodeTurnCandidate {
   readonly turnGroup: AtomicTurnGroup;
   readonly msgIndex: number;
   readonly spanEnd: number;
+  /**
+   * For a tool exchange holding a `running` call's final result taken from a later tool
+   * message: the same exchange with the running result instead, i.e. as it was recorded
+   * when an earlier list had no final result yet. A strict comparison (one that compares
+   * tool result content) accepts either form.
+   */
+  readonly whileRunning?: AtomicTurnGroup;
 }
 
 /** Placeholder id of a candidate turn (replaced when the turn is recorded). */
@@ -435,32 +442,53 @@ export function convertOpenCodeMessagesToCandidates(
       // out of the archive: recording is append-only). A call with no result at all was
       // aborted or skipped. Never waiting here keeps syncedMessageCount from wedging.
       const paired = new Map(resultsById);
+      const pairedWhileRunning = new Map(resultsById);
+      let finalFromLater = false;
       for (const call of missing) {
+        const running = runningById.get(call.id);
+        const later = findLaterFinalResult(messages, endIndex, call.id);
+        if (later !== undefined && running !== undefined) {
+          finalFromLater = true;
+        }
         paired.set(
           call.id,
-          findLaterFinalResult(messages, endIndex, call.id) ??
-            runningById.get(call.id) ??
-            abortedToolResultBlock(call.id),
+          later ?? running ?? abortedToolResultBlock(call.id),
+        );
+        pairedWhileRunning.set(
+          call.id,
+          running ?? later ?? abortedToolResultBlock(call.id),
         );
       }
 
       const preamble = extractTextBlocks(msg);
-      const { toolUses, toolResults } = buildToolExchangeBlocks(
-        toolCalls,
-        paired,
-      );
-      if (toolUses.length > 0) {
+      const exchange = (
+        results: ReadonlyMap<string, ToolResultBlock>,
+      ): AtomicTurnGroup | null => {
+        const { toolUses, toolResults } = buildToolExchangeBlocks(
+          toolCalls,
+          results,
+        );
+        return toolUses.length > 0
+          ? {
+              kind: "tool_exchange",
+              turnId: CANDIDATE_TURN_ID,
+              ...(preamble.length > 0 ? { assistantPreamble: preamble } : {}),
+              toolUses,
+              toolResults,
+              timestamp: 0,
+            }
+          : null;
+      };
+      const turnGroup = exchange(paired);
+      if (turnGroup !== null) {
+        const whileRunning = finalFromLater
+          ? exchange(pairedWhileRunning)
+          : null;
         candidates.push({
-          turnGroup: {
-            kind: "tool_exchange",
-            turnId: CANDIDATE_TURN_ID,
-            ...(preamble.length > 0 ? { assistantPreamble: preamble } : {}),
-            toolUses,
-            toolResults,
-            timestamp: 0,
-          },
+          turnGroup,
           msgIndex: i,
           spanEnd: endIndex,
+          ...(whileRunning !== null ? { whileRunning } : {}),
         });
       }
       i = endIndex;
