@@ -213,7 +213,7 @@
           "content": [
             {
               "type": "text",
-              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj]:\nTask 1.\n</cairn_working_context>"
+              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-legacy-restore/task-mywpiww0-1-0zik0zj]:\n| Task 1.\n</cairn_working_context>"
             }
           ]
         }
