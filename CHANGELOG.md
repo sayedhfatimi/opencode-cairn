@@ -2,6 +2,32 @@
 
 All notable changes to `@sayedhfatimi/opencode-cairn` are documented in this file.
 
+## 0.12.0 (2026-12-24)
+
+Sweep of the 2026-12-24 review. Requires `@sayedhfatimi/cairn` `^0.13.0`. **Model-visible bytes change:** restored archive text is fenced (below), so the first request after upgrading that carries a restored span rewrites the cache from it. **Persisted bytes:** every cursor written now carries `"converterVersion": 1`.
+
+### Model-visible changes
+
+- **Restored spans are fenced (R6-02).** Every line of a span restored into the Zone 4 envelope is written as `| ` + line with cairn's `fenceLines` (a line ends wherever cairn's `toSingleLine` breaks lines, so a lone `\r` or U+2028 can't start one), in the projection and in the blocked-request fallback alike, so archived text can't forge a pin or close `<cairn_working_context>`. The `[RESTORED ARCHIVE <ref>]:` header is unchanged. Five golden fixtures changed.
+
+### Fixes
+
+- **A human close during a busy run keeps the run in view (R4-01).** A `/cairn close` or `/cairn abandon` steered in between two steps of a busy run used to make the run's next request empty and archive the rest of the run nowhere. The plugin now tracks runs in flight (the `experimental.step` and `experimental.idle` hooks and the session status and execution events): such a close starts the next task at the run's prompt, and is refused, with nothing written, when that run opened the active task. A request whose task boundary is at the end of the list is sent with the task-boundary notice instead of no messages. **Clock assumption:** run start and end times compare the plugin's clock with the host events' creation times, which assumes both run on one machine; late events for an earlier run are ignored.
+- **Partly answered and running tool calls are archived as exchanges (R4-03).** A call with no result gets cairn's `ABORTED_TOOL_RESULT_TEXT` as an error result; a running call takes its final result from a later tool message when one is in view, else its running result. A final result that arrives after the exchange was recorded stays out of the archive (recording is append-only).
+- **Logs written by the 0.8.3–0.11.0 converter are reconciled, not re-recorded (converter version 1).** Such a log is reconciled like any other: an exchange the old converter wrote differently in the active task (a running call recorded as its preamble text only) is withdrawn and recorded again **once**; closed tasks are never withdrawn, and closed turns in the old form are still recognised.
+- **A revert across a compaction span no longer fails open (RX-01).** A log with a `CompactionRecorded` (written by 0.2.x) made every hook after an edit at or before a compacted turn fail open until `/cairn reset`; reconcile now leaves compacted turns out (cairn's `ReconcileOptions.compacted`), and the close sync tolerates a refused withdrawal.
+- **A lost era cut is recovered on every sync path (R4-02),** not only on the context hook with a compaction pending, so a lost cursor write after an era change no longer records the new era twice.
+- **`/cairn reset` never leaves a cursor without its stream (R6-01),** and a parent's reset drops the Zones 2–3 snapshots its idle children keep, so they stop sending the cleared plan and stubs (R6-03).
+- **When the context hook fails open it still strips the `/cairn` control notices** from the request, best effort (RX-02). Older OpenCode releases of the plugin still send those notices to the model when they fail open.
+
+### Dependencies
+
+- `@sayedhfatimi/cairn` floor raised to `^0.13.0` (RX-03): the plugin uses its `fenceLines`, `ReconcileOptions.compacted` / `compactedTurnIds` and `ABORTED_TOOL_RESULT_TEXT`, and cairn 0.12.0's wider `toSingleLine`.
+
+### Docs
+
+- The 0.10.0 downgrade note and the 0.11.0 migration wording are corrected (R1-02): an older cairn fails open only when it must replay past a `TurnsWithdrawn` event, and a v0.10 stream is migrated in several segment writes, then one committing head write.
+
 ## 0.11.0 (2026-12-23)
 
 Sweep of open tracker items. Still on `@sayedhfatimi/cairn` `^0.11.0`. **Persisted format change and downgrade note:** the event log is stored in segments (below). opencode-cairn 0.3.0–0.10.0 reads the new layout as a corrupt stream and fails open (full history, a warning on every request) until `/cairn reset`; don't downgrade below 0.3.0 without a `/cairn reset` first.
