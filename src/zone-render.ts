@@ -5,6 +5,7 @@ import type {
 import {
   type CanonicalSessionState,
   type EpistemicAuthority,
+  fenceLines,
   PROVISIONAL_MARKER,
   type RequestProjection,
   type SessionInspection,
@@ -187,9 +188,18 @@ function inPlacePinLine(
   return `[ACTIVE PIN (in-place, ${pinId}, ${pinKind}${modelTag(authority, ZONE_MODEL_TAG)})]: ${renderedPinContent(content, authority)}`;
 }
 
+/** The header line before a restored span's content in the Zone 4 envelope. */
+function restoredArchiveHeader(archiveRef: string): string {
+  return `[RESTORED ARCHIVE ${archiveRef}]:`;
+}
+
 /**
  * Builds an optional Zone 4 context envelope for mid-task in-place Pins, restored archive
  * spans, provisional proposals, and non-blocking advisories without mutating Zones 1–3.
+ * A restored span's content is the lossless archive (tool output, model replies), so it is
+ * fenced (R6-02): every line written as `"| " + line` (core's `fenceLines`, which breaks
+ * lines where core's `toSingleLine` does), so it cannot forge a cairn line or close the
+ * envelope.
  */
 export function buildZone4Envelope(
   projection: RequestProjection | null,
@@ -219,7 +229,10 @@ export function buildZone4Envelope(
           continue;
         }
         emittedRestoreRefs.add(entry.archiveRef);
-        lines.push(`[RESTORED ARCHIVE ${entry.archiveRef}]:`, entry.content);
+        lines.push(
+          restoredArchiveHeader(entry.archiveRef),
+          fenceLines(entry.content),
+        );
       } else if (entry.kind === "provisional_proposal") {
         lines.push(
           `${entry.marker} (${entry.proposalId}, ${entry.proposalKind}): ${toSingleLine(entry.content)}`,
@@ -249,7 +262,10 @@ export function buildZone4Envelope(
         !emittedRestoreRefs.has(span.archiveRef)
       ) {
         emittedRestoreRefs.add(span.archiveRef);
-        lines.push(`[RESTORED ARCHIVE ${span.archiveRef}]:`, span.content);
+        lines.push(
+          restoredArchiveHeader(span.archiveRef),
+          fenceLines(span.content),
+        );
       }
     }
     if (state.approvalMode === "provisional") {

@@ -354,7 +354,7 @@
           "content": [
             {
               "type": "text",
-              "text": "<cairn_working_context>\n[ACTIVE PIN (in-place, pin-mywpiww0-12-0zik0zj, verbatim)]: Backoff caps at 30 seconds.\n[ACTIVE PIN (in-place, pin-mywpiww0-14-0zik0zj, distilled, MODEL)]: Jitter is +/- 20 percent.\n[RESTORED ARCHIVE cairn://oc-gold-cold/task-mywpiww0-1-0zik0zj]:\nTask 1: design the webhook handler.\n---\nCalling read\ntool_use:read:call-1:{\"path\":\"src/webhooks.ts\"}\ntool_result:call-1:export function handle(req) {\n  return verify(req);\n}\n---\nWebhook design: verify HMAC, then enqueue.\n[PROVISIONAL — UNAPPROVED] (prop-mywpiww0-y-0zik0zj, pin): Use exponential backoff.\n[cairn advisory]: Session idle for 360000ms (exceeds cacheTTL 300000ms) with 147 tokens of stale working material. Confirm before paying a cold-cache write, or close/compact the task first. Run \"/cairn ack\" or \"/cairn close <stub>\" to trim context.\n</cairn_working_context>"
+              "text": "<cairn_working_context>\n[ACTIVE PIN (in-place, pin-mywpiww0-12-0zik0zj, verbatim)]: Backoff caps at 30 seconds.\n[ACTIVE PIN (in-place, pin-mywpiww0-14-0zik0zj, distilled, MODEL)]: Jitter is +/- 20 percent.\n[RESTORED ARCHIVE cairn://oc-gold-cold/task-mywpiww0-1-0zik0zj]:\n| Task 1: design the webhook handler.\n| ---\n| Calling read\n| tool_use:read:call-1:{\"path\":\"src/webhooks.ts\"}\n| tool_result:call-1:export function handle(req) {\n|   return verify(req);\n| }\n| ---\n| Webhook design: verify HMAC, then enqueue.\n[PROVISIONAL — UNAPPROVED] (prop-mywpiww0-y-0zik0zj, pin): Use exponential backoff.\n[cairn advisory]: Session idle for 360000ms (exceeds cacheTTL 300000ms) with 151 tokens of stale working material. Confirm before paying a cold-cache write, or close/compact the task first. Run \"/cairn ack\" or \"/cairn close <stub>\" to trim context.\n</cairn_working_context>"
             },
             {
               "type": "text",
@@ -421,7 +421,7 @@
           "content": [
             {
               "type": "text",
-              "text": "<cairn_working_context>\n[PROVISIONAL — UNAPPROVED] (prop-mywpiww0-y-0zik0zj, pin): Use exponential backoff.\n[RESTORED ARCHIVE cairn://oc-gold-cold/task-mywpiww0-1-0zik0zj]:\nTask 1: design the webhook handler.\n---\nCalling read\ntool_use:read:call-1:{\"path\":\"src/webhooks.ts\"}\ntool_result:call-1:export function handle(req) {\n  return verify(req);\n}\n---\nWebhook design: verify HMAC, then enqueue.\n[ACTIVE PIN (in-place, pin-mywpiww0-12-0zik0zj, verbatim)]: Backoff caps at 30 seconds.\n[ACTIVE PIN (in-place, pin-mywpiww0-14-0zik0zj, distilled, MODEL)]: Jitter is +/- 20 percent.\n</cairn_working_context>"
+              "text": "<cairn_working_context>\n[PROVISIONAL — UNAPPROVED] (prop-mywpiww0-y-0zik0zj, pin): Use exponential backoff.\n[RESTORED ARCHIVE cairn://oc-gold-cold/task-mywpiww0-1-0zik0zj]:\n| Task 1: design the webhook handler.\n| ---\n| Calling read\n| tool_use:read:call-1:{\"path\":\"src/webhooks.ts\"}\n| tool_result:call-1:export function handle(req) {\n|   return verify(req);\n| }\n| ---\n| Webhook design: verify HMAC, then enqueue.\n[ACTIVE PIN (in-place, pin-mywpiww0-12-0zik0zj, verbatim)]: Backoff caps at 30 seconds.\n[ACTIVE PIN (in-place, pin-mywpiww0-14-0zik0zj, distilled, MODEL)]: Jitter is +/- 20 percent.\n</cairn_working_context>"
             },
             {
               "type": "text",

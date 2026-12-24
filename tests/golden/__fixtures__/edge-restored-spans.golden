@@ -33,7 +33,7 @@
           "content": [
             {
               "type": "text",
-              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj]:\nTask A body.\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj]:\nTask B body.\n</cairn_working_context>"
+              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj]:\n| Task A body.\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj]:\n| Task B body.\n</cairn_working_context>"
             },
             {
               "type": "text",
@@ -98,7 +98,7 @@
           "content": [
             {
               "type": "text",
-              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj]:\nTask B body.\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj]:\nTask A body.\n[cairn advisory]: Session idle for 360000ms (exceeds cacheTTL 300000ms) with 68 tokens of stale working material. Confirm before paying a cold-cache write, or close/compact the task first. Run \"/cairn ack\" or \"/cairn close <stub>\" to trim context.\n</cairn_working_context>"
+              "text": "<cairn_working_context>\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-b-0zik0zj]:\n| Task B body.\n[RESTORED ARCHIVE cairn://oc-gold-spans/task-mywpiww0-1-0zik0zj]:\n| Task A body.\n[cairn advisory]: Session idle for 360000ms (exceeds cacheTTL 300000ms) with 68 tokens of stale working material. Confirm before paying a cold-cache write, or close/compact the task first. Run \"/cairn ack\" or \"/cairn close <stub>\" to trim context.\n</cairn_working_context>"
             },
             {
               "type": "text",
