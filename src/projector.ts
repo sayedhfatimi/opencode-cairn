@@ -509,7 +509,15 @@ export async function projectOpenCodeContext(
     const firstNonControlIdx = projectedMessages.findIndex(
       (m) => !isOpenCodeControlMarker(m),
     );
-    if (
+    if (firstNonControlIdx < 0 && visibleMessages.length > 0) {
+      // Never a request with no conversation (R4-01): the task boundary lies at the end
+      // of the list (e.g. a close the host reported no run for, steered between two
+      // steps), so the closed task stays pruned and the boundary notice is sent alone.
+      projectedMessages = [
+        ...projectedMessages,
+        syntheticUserMessage(TASK_BOUNDARY_TEXT),
+      ];
+    } else if (
       firstNonControlIdx >= 0 &&
       projectedMessages[firstNonControlIdx]?.role === "assistant"
     ) {

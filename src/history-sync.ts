@@ -288,6 +288,52 @@ function closedSegments(
   return segments;
 }
 
+/** The highest message index the closed tasks' segments recorded (-1 when none). */
+function closedEndIndex(closed: readonly ClosedSegment[]): number {
+  return Math.max(
+    -1,
+    ...closed.flatMap((segment) =>
+      segment.turns.flatMap((t) =>
+        t.msgIndex !== undefined ? [t.msgIndex] : [],
+      ),
+    ),
+  );
+}
+
+/**
+ * Where the active task starts in `visible`, read without recording anything: the
+ * cursor's boundary, moved back to the active task's first recorded turn when that turn is
+ * in view before it (the log wins, as in `syncHostHistory`); snapped to an atomic
+ * boundary. `state` null: nothing recorded (the cursor's boundary).
+ */
+export function activeTaskStartInView(
+  state: CanonicalSessionState | null,
+  visible: readonly SessionRequestMessage[],
+  cursor: OpenCodeSessionCursor,
+): number {
+  const fromCursor = cursorBoundary(visible, cursor, "keep");
+  if (state === null) {
+    return fromCursor;
+  }
+  const era = collectEraTurns(state, cursor.turnSeqFloor ?? 0);
+  const first = era.find(
+    (t) => t.taskId === state.activeTaskId && t.msgIndex !== undefined,
+  );
+  if (first === undefined) {
+    return fromCursor;
+  }
+  const { candidates } = convertOpenCodeMessagesToCandidates(visible, 0);
+  const anchor = findRecordedTurn(
+    first,
+    candidates,
+    closedEndIndex(closedSegments(era, state.activeTaskId)),
+  );
+  const at = anchor >= 0 ? candidates[anchor]?.msgIndex : undefined;
+  return at === undefined
+    ? fromCursor
+    : snapToAtomicBoundary(visible, Math.min(fromCursor, at));
+}
+
 export interface SyncHostHistoryParams {
   readonly session: ContextSession<RequestProjection>;
   /** OpenCode's visible (non-control) messages. */
@@ -521,14 +567,7 @@ export async function syncHostHistory(
   // transcript archived in the stored list's shape) and a revert lies inside the active
   // task.
   const first = active[0];
-  const closedEnd = Math.max(
-    -1,
-    ...closed.flatMap((segment) =>
-      segment.turns.flatMap((t) =>
-        t.msgIndex !== undefined ? [t.msgIndex] : [],
-      ),
-    ),
-  );
+  const closedEnd = closedEndIndex(closed);
   const anchor =
     first === undefined ? -1 : findRecordedTurn(first, candidates, closedEnd);
   if (first !== undefined && anchor >= 0) {

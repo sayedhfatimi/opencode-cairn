@@ -166,6 +166,8 @@ export function createFakeHost(params?: {
   }) => Promise<readonly unknown[]>;
   /** `ctx.model.list()` (OpenCode's model catalog); `ctx.model` is absent when undefined. */
   readonly modelList?: () => Promise<unknown>;
+  /** Leave `ctx.event` undefined (hosts without an event stream). */
+  readonly omitEvents?: boolean;
 }) {
   const storage = new Map<string, unknown>();
   const commands = new Map<string, CommandDefinition>();
@@ -177,9 +179,26 @@ export function createFakeHost(params?: {
   let compactionHook:
     | ((event: SessionCompaction) => Promise<void> | void)
     | undefined;
+  let stepHook:
+    | ((event: {
+        readonly sessionID: string;
+        readonly first: boolean;
+        readonly messages: unknown[];
+      }) => Promise<void> | void)
+    | undefined;
+  let idleHook:
+    | ((event: {
+        readonly sessionID: string;
+        readonly background: unknown[];
+      }) => Promise<void> | void)
+    | undefined;
+  const eventStream = createFakeEventStream();
 
   const ctx = {
     options: params?.options ?? {},
+    ...(params?.omitEvents === true
+      ? {}
+      : { event: { subscribe: eventStream.subscribe } }),
     ...(params?.modelList !== undefined
       ? { model: { list: params.modelList } }
       : {}),
@@ -251,10 +270,14 @@ export function createFakeHost(params?: {
       ) => {
         if (name === "context") contextHook = fn as typeof contextHook;
         if (name === "compaction") compactionHook = fn as typeof compactionHook;
+        if (name === "experimental.step") stepHook = fn as typeof stepHook;
+        if (name === "experimental.idle") idleHook = fn as typeof idleHook;
         return {
           dispose: async () => {
             if (name === "context") contextHook = undefined;
             if (name === "compaction") compactionHook = undefined;
+            if (name === "experimental.step") stepHook = undefined;
+            if (name === "experimental.idle") idleHook = undefined;
           },
         };
       },
@@ -302,6 +325,18 @@ export function createFakeHost(params?: {
       if (!contextHook) throw new Error("context hook not registered");
       await contextHook(event);
     },
+    /** Runs the `experimental.step` hook (before a model step; `first` opens a run). */
+    runStep: async (sessionID: string, first: boolean) => {
+      if (!stepHook) throw new Error("experimental.step hook not registered");
+      await stepHook({ sessionID, first, messages: [] });
+    },
+    /** Runs the `experimental.idle` hook (a run finished normally). */
+    runIdle: async (sessionID: string) => {
+      if (!idleHook) throw new Error("experimental.idle hook not registered");
+      await idleHook({ sessionID, background: [] });
+    },
+    /** Delivers an event to every `ctx.event.subscribe` stream whose types select it. */
+    emitEvent: eventStream.emit,
     /** Runs the compaction hook on `event`, or on a fresh base-system event for a sessionID. */
     runCompaction: async (sessionIDOrEvent: string | SessionCompaction) => {
       if (!compactionHook) throw new Error("compaction hook not registered");
@@ -339,6 +374,61 @@ export function createFakeHost(params?: {
         : ((res as { content?: string }).content ?? "");
     },
   };
+}
+
+/**
+ * A fake `ctx.event.subscribe`: each subscription is an async iterable of the events
+ * emitted after it, filtered by `types`, ending when its `signal` aborts. `emit` resolves
+ * after a macrotask, so subscribers have handled the event.
+ */
+function createFakeEventStream() {
+  type Event = { readonly type: string; readonly data?: unknown };
+  const subscribers = new Set<(event: Event) => void>();
+  const subscribe = (options?: {
+    readonly types?: readonly string[];
+    readonly signal?: AbortSignal;
+  }): AsyncIterable<Event> => ({
+    [Symbol.asyncIterator]() {
+      const queue: Event[] = [];
+      let wake: (() => void) | undefined;
+      let done = options?.signal?.aborted === true;
+      const push = (event: Event) => {
+        if (options?.types !== undefined && !options.types.includes(event.type))
+          return;
+        queue.push(event);
+        wake?.();
+      };
+      const finish = () => {
+        done = true;
+        subscribers.delete(push);
+        wake?.();
+      };
+      if (!done) subscribers.add(push);
+      options?.signal?.addEventListener("abort", finish);
+      return {
+        async next(): Promise<IteratorResult<Event>> {
+          for (;;) {
+            const event = queue.shift();
+            if (event !== undefined) return { value: event, done: false };
+            if (done) return { value: undefined, done: true };
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+            wake = undefined;
+          }
+        },
+        async return(): Promise<IteratorResult<Event>> {
+          finish();
+          return { value: undefined, done: true };
+        },
+      };
+    },
+  });
+  const emit = async (event: Event): Promise<void> => {
+    for (const push of subscribers) push(event);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return { subscribe, emit };
 }
 
 const UNDEFINED_MARKER = "<undefined>";
