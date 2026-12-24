@@ -131,7 +131,6 @@ export async function projectOpenCodeContext(
     nowMs,
     resolveCompaction: true,
     advanceFallback: "keep",
-    converterVersion,
   });
   const activeTaskStartIndex = sync.activeTaskStartIndex;
   const { syncedMessageCount, nextTurnSeq, turnSeqFloor, eraChanged } = sync;

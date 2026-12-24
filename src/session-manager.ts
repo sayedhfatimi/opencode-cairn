@@ -784,7 +784,6 @@ export class CairnSessionManager {
       nowMs: this.clock.now(),
       resolveCompaction: false,
       advanceFallback: "keep",
-      converterVersion: OPENCODE_CONVERTER_VERSION,
       // The close goes ahead (as Pi's does, RX-01); its archive keeps the turns as first
       // recorded.
       onWithdrawError: (err, turnIds) => {
@@ -799,7 +798,7 @@ export class CairnSessionManager {
       syncEndIndex,
       syncedMessageCount: synced.syncedMessageCount,
       nextTurnSeq: synced.nextTurnSeq,
-      // A new era, or another converter's log adopted behind an era cut.
+      // A new era, or an era cut recovered from the log (R4-02).
       ...(synced.turnSeqFloor !== (cursor.turnSeqFloor ?? 0)
         ? { turnSeqFloor: synced.turnSeqFloor }
         : {}),
@@ -1184,7 +1183,6 @@ export class CairnSessionManager {
         // After a human close, what precedes the next task's first user message belongs
         // to the closed task (already archived); none in view yet: nothing to record.
         advanceFallback: "end",
-        converterVersion: OPENCODE_CONVERTER_VERSION,
       });
       next = synced.eraChanged
         ? {
@@ -1209,7 +1207,7 @@ export class CairnSessionManager {
           : {
               ...cursor,
               nextTurnSeq: synced.nextTurnSeq,
-              // Another converter's log adopted behind an era cut.
+              // An era cut recovered from the log (R4-02).
               ...(synced.turnSeqFloor !== (cursor.turnSeqFloor ?? 0)
                 ? { turnSeqFloor: synced.turnSeqFloor }
                 : {}),

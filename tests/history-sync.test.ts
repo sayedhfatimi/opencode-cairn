@@ -18,6 +18,11 @@ import {
   type OpenCodeSessionCursor,
 } from "../src/types.js";
 import {
+  TASK1_MESSAGES,
+  TASK2_MESSAGES,
+  TASK3_PROMPT,
+} from "./golden/scenario.js";
+import {
   assistantMsg,
   assistantToolCallMsg,
   createFakeHost,
@@ -1016,7 +1021,7 @@ describe("converter version", () => {
     return { manager, session, sid, map, cursor: first.cursor };
   }
 
-  test("a stored version that differs from the running converter adopts the log: no withdrawal, resume at the cursor's count", async () => {
+  test("a stored version that differs from the running converter: the log is reconciled like any other (a prompt rewritten in place is drift), nothing withdrawn", async () => {
     const { manager, session, sid, cursor } = await seeded();
     const result = await projectOpenCodeContext({
       session,
@@ -1044,7 +1049,7 @@ describe("converter version", () => {
     expect(result.cursor.converterVersion).toBe(OPENCODE_CONVERTER_VERSION);
   });
 
-  test("a running converter with a new version adopts an unversioned log and writes its version", async () => {
+  test("a running converter with a new version reconciles an unversioned log and writes its version", async () => {
     const { session, sid, cursor } = await seeded();
     const result = await projectOpenCodeContext({
       session,
@@ -1075,8 +1080,7 @@ describe("converter version", () => {
       nowMs: 3_000,
       converterVersion: 2,
     });
-    // Same version now: the adopted log stays adopted (an era cut at the adoption), so
-    // nothing is withdrawn and nothing recorded twice.
+    // Same version now: nothing is withdrawn and nothing recorded twice.
     expect(next.cursor.converterVersion).toBe(2);
     expect(
       [...session.state.turns.values()].some((t) => t.withdrawn === true),
@@ -1089,7 +1093,7 @@ describe("converter version", () => {
     expect(texts).toEqual(["Q1", "A1", "Q2", "A2"]);
   });
 
-  test("adopting a v0.11 log (converter 1) never reuses a turn id already in the log", async () => {
+  test("a v0.11 log under converter 1 never reuses a turn id already in the log", async () => {
     const fixture = JSON.parse(
       readFileSync(
         join(
@@ -1121,8 +1125,8 @@ describe("converter version", () => {
         ...idsBefore.map((id) => Number(/^oc-t(\d+)-/.exec(id)?.[1] ?? 0)),
       );
 
-      // The golden's short list first (nothing recorded: the adopted log resumes at the
-      // cursor's count), then the host's full list as it grows, a close, and more.
+      // The reload golden's one-message list first (a new era: it shares nothing with
+      // the log), then the host's full list as it grows, a close, and more.
       await context(sid, [userMsg("Task 4 after reload.")]);
       const filler = Array.from({ length: 8 }, (_, i) =>
         i % 2 === 0 ? userMsg(`old Q${i}`) : assistantMsg(`old A${i}`),
@@ -1155,6 +1159,130 @@ describe("converter version", () => {
       expect(cursorOf(host, sid).converterVersion).toBe(
         OPENCODE_CONVERTER_VERSION,
       );
+    }
+  });
+
+  /** The storage v0.11.0 wrote (cursor without `converterVersion`), and its host list. */
+  function v011Storage(): Record<string, unknown> {
+    return JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dir,
+          "golden",
+          "__fixtures__",
+          "persisted-storage-v0.11.golden",
+        ),
+        "utf8",
+      ),
+    ) as Record<string, unknown>;
+  }
+  const V011_LIST = [...TASK1_MESSAGES, ...TASK2_MESSAGES, TASK3_PROMPT];
+
+  test("F3: a lost cursor write on the first hook after the upgrade records nothing twice", async () => {
+    quietWarnings();
+    const { host, context, close, restore } = await setup();
+    const sid = "oc-gold-store";
+    for (const [key, value] of Object.entries(v011Storage())) {
+      host.storage.set(key, structuredClone(value));
+    }
+    const failing = failCursorWrites(host);
+    failing.on = true;
+    await context(sid, [...V011_LIST, userMsg("Q-NEW-1")]);
+    failing.on = false;
+    await context(sid, [
+      ...V011_LIST,
+      userMsg("Q-NEW-1"),
+      assistantMsg("A-NEW-1"),
+    ]);
+    await context(sid, [
+      ...V011_LIST,
+      userMsg("Q-NEW-1"),
+      assistantMsg("A-NEW-1"),
+      userMsg("Q-NEW-2"),
+    ]);
+    const archive = await restore(sid, await close(sid, "after the upgrade"));
+    expect(occurrences(archive, "Q-NEW-1")).toBe(1);
+    expect(occurrences(archive, "A-NEW-1")).toBe(1);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["Q-NEW-1", "A-NEW-1", "Q-NEW-2"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+    expect(cursorOf(host, sid).converterVersion).toBe(
+      OPENCODE_CONVERTER_VERSION,
+    );
+  });
+
+  test("F4: a first list after the upgrade that is shorter (a revert) records the new prompt", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "oc-gold-store";
+    for (const [key, value] of Object.entries(v011Storage())) {
+      host.storage.set(key, structuredClone(value));
+    }
+    const reverted = [...TASK1_MESSAGES, ...TASK2_MESSAGES, userMsg("RETYPED")];
+    await context(sid, reverted);
+    await context(sid, [...reverted, assistantMsg("A-R")]);
+    await context(sid, [...reverted, assistantMsg("A-R"), userMsg("Q-NEXT")]);
+    const archive = await restore(sid, await close(sid, "after the revert"));
+    expect(occurrences(archive, "RETYPED")).toBe(1);
+    expect(occurrences(archive, "A-R")).toBe(1);
+    const texts = recordedTexts(host, sid);
+    for (const text of ["RETYPED", "A-R", "Q-NEXT"]) {
+      expect(countOf(texts, text)).toBe(1);
+    }
+  });
+
+  test("a text-only running turn the old converter wrote in the active task is withdrawn and recorded again once, then nothing churns", async () => {
+    const { host, context, close, restore } = await setup();
+    const sid = "converter-1-running";
+    await host.runCommand(sid, "plan Upgrade an async log.");
+    const call = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Starting a long tool." },
+        { type: "tool-call", id: "c-run", name: "bash", input: {} },
+      ],
+    } as unknown as SessionRequestMessage;
+    const running = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          id: "c-run",
+          name: "bash",
+          running: true,
+          result: { type: "text", value: "STARTED" },
+        },
+      ],
+    } as unknown as SessionRequestMessage;
+    // What the 0.8.3-0.11.0 converter recorded for [Q1, call, running, Meanwhile.]: the
+    // call as its preamble text only (the same turns as this text-only list gives).
+    await context(sid, [
+      userMsg("Q1"),
+      assistantMsg("Starting a long tool."),
+      running,
+      assistantMsg("Meanwhile."),
+    ]);
+    const { converterVersion: _v, ...v011Cursor } = cursorOf(host, sid);
+    host.storage.set(`cairn:cursor:${sid}`, v011Cursor);
+    expect(withdrawnIds(host, sid)).toEqual([]);
+
+    const list = [userMsg("Q1"), call, running, assistantMsg("Meanwhile.")];
+    await context(sid, list);
+    const withdrawn = withdrawnIds(host, sid);
+    expect(withdrawn).toEqual(["oc-t2-m1", "oc-t3-m3"]);
+    await context(sid, [...list, assistantMsg("Done.")]);
+    await context(sid, [...list, assistantMsg("Done."), userMsg("Q2")]);
+    await context(sid, [
+      ...list,
+      assistantMsg("Done."),
+      userMsg("Q2"),
+      assistantMsg("A2"),
+    ]);
+    expect(withdrawnIds(host, sid)).toEqual(withdrawn);
+    const archive = await restore(sid, await close(sid, "upgraded"));
+    expect(archive).toContain("tool_result:c-run:STARTED");
+    for (const text of ["Q1", "Starting a long tool.", "Meanwhile.", "Done."]) {
+      expect(occurrences(archive, text)).toBe(1);
     }
   });
 
@@ -1964,8 +2092,8 @@ describe("history sync review round 3", () => {
   });
 });
 
-describe("converter adoption on the close and pre-compaction paths", () => {
-  test("a close that adopts another converter's log keeps the era cut and writes the running version", async () => {
+describe("another converter's log on the close and pre-compaction paths", () => {
+  test("a close on another converter's log reconciles it (no era cut) and writes the running version", async () => {
     const { host, context, close, restore } = await setup();
     const sid = "adoption-on-close";
     await host.runCommand(sid, "plan Adopt old logs.");
@@ -1976,7 +2104,7 @@ describe("converter adoption on the close and pre-compaction paths", () => {
     });
     const ref1 = await close(sid, "task 1 done");
     const cursor = cursorOf(host, sid);
-    expect(cursor.turnSeqFloor).toBe(2);
+    expect(cursor.turnSeqFloor ?? 0).toBe(0);
     expect(cursor.converterVersion).toBe(OPENCODE_CONVERTER_VERSION);
     const sent = await context(sid, [
       userMsg("Q1"),
@@ -1991,7 +2119,7 @@ describe("converter adoption on the close and pre-compaction paths", () => {
     }
   });
 
-  test("a pre-compaction sync that adopts another converter's log keeps the era cut", async () => {
+  test("a pre-compaction sync on another converter's log reconciles it (no era cut)", async () => {
     const { host, context, compact } = await setup();
     const sid = "adoption-on-compaction";
     await host.runCommand(sid, "plan Adopt old logs.");
@@ -2002,7 +2130,7 @@ describe("converter adoption on the close and pre-compaction paths", () => {
     });
     await compact(sid, [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2")]);
     const cursor = cursorOf(host, sid);
-    expect(cursor.turnSeqFloor).toBe(2);
+    expect(cursor.turnSeqFloor ?? 0).toBe(0);
     expect(cursor.converterVersion).toBe(OPENCODE_CONVERTER_VERSION);
     expect(cursor.compactionPending).toBe(true);
     expect(countOf(recordedTexts(host, sid), "Q2")).toBe(1);
@@ -2247,7 +2375,6 @@ describe("history sync final round", () => {
       nowMs: 3_000,
       resolveCompaction: true,
       advanceFallback: "keep",
-      converterVersion: OPENCODE_CONVERTER_VERSION,
     });
     expect(sync.eraChanged).toBe(true);
     expect(sync.turnSeqFloor).toBe(3);
@@ -2255,8 +2382,8 @@ describe("history sync final round", () => {
   });
 });
 
-describe("history sync: reverts after an adoption, closed survivors", () => {
-  test("C1: after a hook adopted another converter's log, retyping the active task's first prompt is a revert", async () => {
+describe("history sync: reverts on another converter's log, closed survivors", () => {
+  test("C1: after a hook on another converter's log, retyping the active task's first prompt is a revert", async () => {
     const { storage } = createMemoryStorage();
     const manager = new CairnSessionManager({
       store: new OpenCodeStorageSessionStore(storage),
@@ -2285,7 +2412,7 @@ describe("history sync: reverts after an adoption, closed survivors", () => {
       await manager.loadCursor(sid),
       1_000,
     );
-    // The next hook adopts a log written by converter version 2.
+    // The next hook reconciles a log written by converter version 2 (no era cut).
     const c2 = await project(
       [
         userMsg("Q1"),
@@ -2297,20 +2424,20 @@ describe("history sync: reverts after an adoption, closed survivors", () => {
       { ...c1, converterVersion: 2 },
       2_000,
     );
-    expect(c2.turnSeqFloor).toBe(2);
+    expect(c2.turnSeqFloor).toBe(0);
     const c3 = await project(
       [userMsg("Q1"), assistantMsg("A1"), userMsg("Q2X")],
       c2,
       3_000,
     );
-    expect(c3.turnSeqFloor).toBe(2);
+    expect(c3.turnSeqFloor).toBe(0);
     const withdrawn = [...session.state.turns.values()].filter(
       (t) => t.withdrawn === true,
     );
     expect(withdrawn).toHaveLength(3);
   });
 
-  test("C2: after a close adopted another converter's log, a revert of the next task's first prompt keeps the closed task pruned", async () => {
+  test("C2: after a close on another converter's log, a revert of the next task's first prompt keeps the closed task pruned", async () => {
     const { host, context, close, restore } = await setup();
     const sid = "c2-close-adoption-revert";
     await host.runCommand(sid, "plan Adopt old logs.");
