@@ -382,7 +382,11 @@ export function createFakeHost(params?: {
  * after a macrotask, so subscribers have handled the event.
  */
 function createFakeEventStream() {
-  type Event = { readonly type: string; readonly data?: unknown };
+  type Event = {
+    readonly type: string;
+    readonly created?: number;
+    readonly data?: unknown;
+  };
   const subscribers = new Set<(event: Event) => void>();
   const subscribe = (options?: {
     readonly types?: readonly string[];

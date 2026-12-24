@@ -303,6 +303,51 @@ describe("a human close during a run (R4-01)", () => {
     }
   });
 
+  test("a late idle event from the previous run does not end the run in flight (F2)", async () => {
+    const { host, step, restore, refOf } = await setup();
+    const sid = "mid-run-late-idle";
+    await host.runCommand(sid, "plan Late idle.");
+    await step(sid, true, [Q0]);
+    await host.runIdle(sid);
+    await step(sid, true, [Q0, A0, Q1]);
+    await step(sid, false, [Q0, A0, Q1, CALL_READ, RESULT_READ]);
+    // Run 1's stream idle arrives only now, stamped before run 2 started.
+    await host.emitEvent({
+      type: "session.status",
+      created: 999,
+      data: { sessionID: sid, status: { type: "idle" } },
+    });
+    const ref1 = refOf(await host.runCommand(sid, "close Q0 answered"));
+    const full = [Q0, A0, Q1, CALL_READ, RESULT_READ, CALL_EDIT, RESULT_EDIT];
+    const sent = await step(sid, false, full);
+    expect(textOf(sent).includes("EDIT-RESULT-2")).toBe(true);
+    await step(sid, false, [...full, assistantMsg("A1-FINAL")]);
+    await host.runIdle(sid);
+    await step(sid, true, [...full, assistantMsg("A1-FINAL"), userMsg("Q2")]);
+    const ref2 = refOf(await host.runCommand(sid, "close run done"));
+    const archives = (await restore(sid, ref1)) + (await restore(sid, ref2));
+    expect(occurrences(archives, "EDIT-RESULT-2")).toBe(1);
+    expect(archives.split("\n").filter((line) => line === "Q1")).toHaveLength(
+      1,
+    );
+  });
+
+  test("a late busy event after the run ended does not start a run (F2 mirror)", async () => {
+    const { host, step, restore, refOf } = await setup();
+    const sid = "mid-run-late-busy";
+    await host.runCommand(sid, "plan Late busy.");
+    await step(sid, true, [Q0, A0, Q1, CALL_READ, RESULT_READ]);
+    await host.runIdle(sid);
+    await host.emitEvent({
+      type: "session.status",
+      created: 999,
+      data: { sessionID: sid, status: { type: "busy" } },
+    });
+    // An idle close: the whole observed list is archived, the run included.
+    const ref = refOf(await host.runCommand(sid, "close all"));
+    expect((await restore(sid, ref)).includes("READ-RESULT-1")).toBe(true);
+  });
+
   test("a host without an event stream still loads the plugin and closes", async () => {
     const { host, step, refOf } = await setup({ omitEvents: true });
     const sid = "mid-run-no-events";

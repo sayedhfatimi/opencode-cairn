@@ -12,6 +12,8 @@ export const RUN_OPENED_TASK_REFUSAL =
   "A run that may have started the current task is still in progress; close or abandon it once the run finishes (Esc stops the run).";
 
 interface RunState {
+  /** When the plugin saw the run start (its clock): older end events are ignored. */
+  readonly startedAt: number;
   /** The run's first step was seen; its next `context` hook notes the prompt. */
   readonly awaitingPrompt: boolean;
   /** The run's prompt in the list its first step sent, and the era it was noted in. */
@@ -99,41 +101,75 @@ export function findRunPromptInList(
  * finished normally) and the event stream (`session.status`, `session.execution.*`, which
  * also report interruptions and failures). In memory only and bounded; a run whose end the
  * plugin never saw is ended by the next idle signal.
+ *
+ * The event stream is not ordered against the hooks, so each run keeps the time it started
+ * (the plugin's clock) and each session the time its last run ended: an end event created
+ * before the run in flight started, or a busy event created before the last end, belongs
+ * to an earlier run and is ignored. An event without a creation time is taken as current.
  */
 export class RunTracker {
   private readonly runs = new Map<string, RunState>();
+  private readonly endedAt = new Map<string, number>();
 
-  constructor(private readonly maxSessions: number) {}
+  constructor(
+    private readonly maxSessions: number,
+    private readonly now: () => number,
+  ) {}
+
+  private bounded<V>(map: Map<string, V>, sessionID: string, value: V): void {
+    map.delete(sessionID);
+    if (map.size >= this.maxSessions) {
+      const oldest = map.keys().next();
+      if (!oldest.done) map.delete(oldest.value);
+    }
+    map.set(sessionID, value);
+  }
 
   private set(sessionID: string, state: RunState): void {
-    this.runs.delete(sessionID);
-    if (this.runs.size >= this.maxSessions) {
-      const oldest = this.runs.keys().next();
-      if (!oldest.done) this.runs.delete(oldest.value);
-    }
-    this.runs.set(sessionID, state);
+    this.bounded(this.runs, sessionID, state);
   }
 
   /** A model step is about to run; `first` starts a new run. */
   step(sessionID: string, first: boolean): void {
     if (first) {
-      this.set(sessionID, { awaitingPrompt: true });
+      this.set(sessionID, { startedAt: this.now(), awaitingPrompt: true });
     } else if (!this.runs.has(sessionID)) {
       // A run already in flight when the plugin started: its prompt is read off the list.
-      this.set(sessionID, { awaitingPrompt: false });
+      this.set(sessionID, { startedAt: this.now(), awaitingPrompt: false });
     }
   }
 
-  /** The host reports the session busy (keeps a run already noted). */
-  busy(sessionID: string): void {
-    if (!this.runs.has(sessionID)) {
-      this.set(sessionID, { awaitingPrompt: false });
+  /**
+   * The host reports the session busy at `createdAt` (keeps a run already noted; ignored
+   * when created before the session's last run ended).
+   */
+  busy(sessionID: string, createdAt?: number): void {
+    if (this.runs.has(sessionID)) return;
+    const ended = this.endedAt.get(sessionID);
+    if (createdAt !== undefined && ended !== undefined && createdAt < ended) {
+      return;
     }
+    this.set(sessionID, {
+      startedAt: createdAt ?? this.now(),
+      awaitingPrompt: false,
+    });
   }
 
-  /** The run finished, was interrupted or failed. */
-  ended(sessionID: string): void {
+  /**
+   * The run finished, was interrupted or failed, at `createdAt` (the idle hook: now). An
+   * end created before the run in flight started is an earlier run's, and is ignored.
+   */
+  ended(sessionID: string, createdAt?: number): void {
+    const run = this.runs.get(sessionID);
+    if (
+      run !== undefined &&
+      createdAt !== undefined &&
+      createdAt < run.startedAt
+    ) {
+      return;
+    }
     this.runs.delete(sessionID);
+    this.bounded(this.endedAt, sessionID, createdAt ?? this.now());
   }
 
   /**
@@ -153,8 +189,12 @@ export class RunTracker {
     this.runs.set(
       sessionID,
       index !== null
-        ? { awaitingPrompt: false, prompt: { index, turnSeqFloor } }
-        : { awaitingPrompt: false },
+        ? {
+            startedAt: run.startedAt,
+            awaitingPrompt: false,
+            prompt: { index, turnSeqFloor },
+          }
+        : { startedAt: run.startedAt, awaitingPrompt: false },
     );
   }
 
@@ -187,8 +227,10 @@ export class RunTracker {
   clear(sessionID?: string): void {
     if (sessionID === undefined) {
       this.runs.clear();
+      this.endedAt.clear();
     } else {
       this.runs.delete(sessionID);
+      this.endedAt.delete(sessionID);
     }
   }
 }
