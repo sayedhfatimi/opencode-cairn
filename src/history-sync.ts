@@ -93,6 +93,22 @@ export const HISTORY_COMPARISON: ReconcileOptions = {
  */
 const STRICT_COMPARISON: ReconcileOptions = { looseShape: true };
 
+/**
+ * A recorded turn and a candidate are equivalent under `STRICT_COMPARISON`, the
+ * candidate taken in either form when it holds a running call's later final result (the
+ * turn may have been recorded with the running result, before the final one arrived).
+ */
+function strictlyEquivalent(
+  turn: AtomicTurnGroup,
+  candidate: OpenCodeTurnCandidate,
+): boolean {
+  return (
+    turnGroupsEquivalent(turn, candidate.turnGroup, STRICT_COMPARISON) ||
+    (candidate.whileRunning !== undefined &&
+      turnGroupsEquivalent(turn, candidate.whileRunning, STRICT_COMPARISON))
+  );
+}
+
 /** Position of the first candidate starting at or after message `msgIndex`. */
 function positionAt(
   candidates: readonly OpenCodeTurnCandidate[],
@@ -527,12 +543,7 @@ export async function syncHostHistory(
     resolvedTail.every((turn, i) => {
       const candidate = candidates[i];
       return (
-        candidate === undefined ||
-        turnGroupsEquivalent(
-          turn.turnGroup,
-          candidate.turnGroup,
-          STRICT_COMPARISON,
-        )
+        candidate === undefined || strictlyEquivalent(turn.turnGroup, candidate)
       );
     });
   if (recoveredCut) {
@@ -552,14 +563,8 @@ export async function syncHostHistory(
       earliest !== undefined &&
       latest !== undefined &&
       candidates[0] !== undefined &&
-      turnGroupsEquivalent(
-        earliest.turnGroup,
-        candidates[0].turnGroup,
-        STRICT_COMPARISON,
-      ) &&
-      candidates.some((c) =>
-        turnGroupsEquivalent(latest.turnGroup, c.turnGroup, STRICT_COMPARISON),
-      );
+      strictlyEquivalent(earliest.turnGroup, candidates[0]) &&
+      candidates.some((c) => strictlyEquivalent(latest.turnGroup, c));
     if (earliest !== undefined && !notApplied) {
       return newEra(pendingEra);
     }

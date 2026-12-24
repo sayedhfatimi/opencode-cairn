@@ -936,6 +936,34 @@ describe("partly answered and running tool calls (R4-03)", () => {
     }
   });
 
+  test("a running exchange whose final result arrives while a compaction is pending (not applied): nothing is archived twice", async () => {
+    const { host, context, close, restore, compact } = await setup();
+    const sid = "r4-03-pending-compaction";
+    await host.runCommand(sid, "plan Async tools and compaction.");
+    const list1 = [
+      userMsg("Q1"),
+      callMsg("Starting a long tool.", ["c-run"]),
+      resultMsg("c-run", "STARTED", true),
+      callMsg("Second call.", ["c2"]),
+    ];
+    await context(sid, list1);
+    await compact(sid, list1);
+    // The compaction was not applied; the async final result arrives.
+    const list2 = [
+      ...list1,
+      resultMsg("c2", "R2"),
+      resultMsg("c-run", "FINAL"),
+      assistantMsg("Done."),
+    ];
+    await context(sid, list2);
+    await context(sid, [...list2, userMsg("Q2")]);
+    const archive = await restore(sid, await close(sid, "async"));
+    expect(occurrences(archive, "Q1")).toBe(1);
+    expect(occurrences(archive, "Starting a long tool.")).toBe(1);
+    expect(occurrences(archive, "Second call.")).toBe(1);
+    expect(cursorOf(host, sid).turnSeqFloor ?? 0).toBe(0);
+  });
+
   test("a running call recorded before its final result keeps the running content, once (documented limit)", async () => {
     const { host, context, close, restore } = await setup();
     const sid = "r4-03-forced";
