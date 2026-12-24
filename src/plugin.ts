@@ -136,7 +136,13 @@ async function handleContextEvent(
       );
     });
   } catch (err) {
-    // Fail open: never crash OpenCode's Effect fiber on a plugin error.
+    // Fail open: never crash OpenCode's Effect fiber on a plugin error. The `/cairn`
+    // control notices are still never sent to the model (RX-02), best effort.
+    try {
+      event.messages = withoutCairnControlMessages(event.messages);
+    } catch {
+      // Leave the list as OpenCode sent it.
+    }
     console.warn(
       `[opencode-cairn] context hook failed open for session "${event.sessionID}": ${errorMessage(
         err,

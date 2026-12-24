@@ -5,6 +5,7 @@ import {
   type Clock,
   ContextSession,
   type ControllerMode,
+  compactedTurnIds,
   DEFAULT_BUDGET_CONFIG,
   defaultClock,
   type EpistemicAuthority,
@@ -231,11 +232,10 @@ function transcriptCandidatesToArchive(
   if (start === -1) {
     return candidates;
   }
-  const r = reconcileRecordedTurns(
-    turns,
-    candidates.slice(start),
-    HISTORY_COMPARISON,
-  );
+  const r = reconcileRecordedTurns(turns, candidates.slice(start), {
+    ...HISTORY_COMPARISON,
+    compacted: compactedTurnIds(state),
+  });
   if (r.outcome === "diverged") {
     return candidates.slice(start + r.matched);
   }
@@ -773,6 +773,15 @@ export class CairnSessionManager {
       resolveCompaction: false,
       advanceFallback: "keep",
       converterVersion: OPENCODE_CONVERTER_VERSION,
+      // The close goes ahead (as Pi's does, RX-01); its archive keeps the turns as first
+      // recorded.
+      onWithdrawError: (err, turnIds) => {
+        console.warn(
+          `[opencode-cairn] close sync could not withdraw ${turnIds.length} turn(s) whose messages changed; the closed task's archive keeps them as first recorded: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      },
     });
     return {
       syncEndIndex,
@@ -823,14 +832,17 @@ export class CairnSessionManager {
       })
         ? activeTurns.slice(offset).map((t) => t.turnId)
         : [];
-    if (kept.length === 0) {
+    // Core refuses turns a compaction replaced (RX-01): those stay in the closed task.
+    const compacted = compactedTurnIds(session.state);
+    const withdrawable = kept.filter((id) => !compacted.has(id));
+    if (withdrawable.length === 0) {
       return;
     }
     try {
-      await session.withdrawTurns(kept);
+      await session.withdrawTurns(withdrawable);
     } catch (err) {
       console.warn(
-        `[opencode-cairn] close could not withdraw ${kept.length} turn(s) kept for the next task; they stay in the closed task's archive too: ${
+        `[opencode-cairn] close could not withdraw ${withdrawable.length} turn(s) kept for the next task; they stay in the closed task's archive too: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
