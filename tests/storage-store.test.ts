@@ -495,6 +495,21 @@ describe("segmented event stream (R4-07)", () => {
   });
 });
 
+/** A deep copy of `value` without the Zone 4 anchor fields cairn 0.13 adds to state. */
+function withoutZone4Anchors(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value, (key, v: unknown) =>
+      key === "zone4AnchorFromSeq" || key === "unsentZone4EntrySeq"
+        ? undefined
+        : v instanceof Map
+          ? [...v.entries()]
+          : v instanceof Set
+            ? [...v]
+            : v,
+    ),
+  );
+}
+
 interface SegmentValue {
   readonly schemaVersion: number;
   readonly sessionId: string;
@@ -666,7 +681,13 @@ describe("legacy v0.10 stream migration (R4-07)", () => {
     const { [`cairn:snapshot:${sid}`]: _snapshot, ...noSnapshot } = migrated;
     const fullReplay = await stateOf(noSnapshot);
     expect(withSnapshot.state).toEqual(fromLegacy.state);
-    expect(fullReplay.state).toEqual(fromLegacy.state);
+    // A full replay computes cairn 0.13's Zone 4 anchor fields (`zone4AnchorFromSeq`,
+    // `unsentZone4EntrySeq`), which a snapshot written by an older cairn cannot carry (the
+    // fixture's snapshot predates them); the owner accepted that difference (review 2
+    // sweep, answer B). Every other field must still match.
+    expect(withoutZone4Anchors(fullReplay.state)).toEqual(
+      withoutZone4Anchors(fromLegacy.state),
+    );
   });
 
   test("the head has no events array, so a v0.10-style reader rejects it (downgrade fails open)", async () => {
