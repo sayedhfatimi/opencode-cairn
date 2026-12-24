@@ -452,12 +452,27 @@
         "type": "TurnRecorded",
         "taskId": "task-mywpiww0-1-0zik0zj",
         "turnGroup": {
-          "kind": "assistant_turn",
+          "kind": "tool_exchange",
           "turnId": "oc-t4-m6",
-          "content": [
+          "assistantPreamble": [
             {
               "kind": "text",
               "text": "Starting a long tool."
+            }
+          ],
+          "toolUses": [
+            {
+              "kind": "tool_use",
+              "toolCallId": "call-run",
+              "name": "bash",
+              "input": {}
+            }
+          ],
+          "toolResults": [
+            {
+              "kind": "tool_result",
+              "toolCallId": "call-run",
+              "content": "partial"
             }
           ],
           "timestamp": 1800000000003

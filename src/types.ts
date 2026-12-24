@@ -99,11 +99,12 @@ export interface OpenCodeSessionCursor extends HarnessCursorBase {
 
 /**
  * The message converter version this build records turns with; `undefined` is the
- * converter in use since 0.8.3 (a cursor without `converterVersion` was written by it).
- * A change to the converter's output sets a number here, so a log recorded by another
- * converter is adopted (recording resumes at the cursor's count, nothing is withdrawn).
+ * converter in use from 0.8.3 to 0.11.0 (a cursor without `converterVersion` was written
+ * by it). A change to the converter's output sets a number here, so a log recorded by
+ * another converter is adopted (recording resumes at the cursor's count, nothing is
+ * withdrawn). 1: partly answered and `running` tool calls are kept as exchanges (R4-03).
  */
-export const OPENCODE_CONVERTER_VERSION: number | undefined = undefined;
+export const OPENCODE_CONVERTER_VERSION: number | undefined = 1;
 
 export const DEFAULT_OPENCODE_CURSOR: OpenCodeSessionCursor = {
   activeTaskStartIndex: 0,

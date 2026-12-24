@@ -113,7 +113,8 @@
       "turnSeqFloor": 6,
       "pendingBoundaryAdvance": false,
       "acknowledgeNextColdCache": false,
-      "lastModelId": "anthropic/claude-sonnet-5-5"
+      "lastModelId": "anthropic/claude-sonnet-5-5",
+      "converterVersion": 1
     }
   }
 ]

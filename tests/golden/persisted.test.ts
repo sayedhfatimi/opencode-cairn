@@ -105,15 +105,18 @@ describe("golden: persisted OpenCode storage", () => {
 
   /**
    * `persisted-storage.golden` is the storage this release writes;
-   * `persisted-storage-v0.10.golden` is a frozen byte copy of what v0.10.0 wrote (one
-   * `events` array per stream), never regenerated. Both must reload to the same state.
+   * `persisted-storage-v0.11.golden` and `persisted-storage-v0.10.golden` are frozen byte
+   * copies of what v0.11.0 and v0.10.0 wrote (v0.10: one `events` array per stream), never
+   * regenerated. Their cursors carry no `converterVersion`, so both are adopted by the
+   * running converter (R4-03) and reload to the same state; this release's reloads as is.
    */
-  for (const fixture of [
-    "persisted-storage.golden",
-    "persisted-storage-v0.10.golden",
-  ]) {
+  for (const [fixture, golden] of [
+    ["persisted-storage.golden", "persisted-reload.golden"],
+    ["persisted-storage-v0.11.golden", "persisted-reload-adopted.golden"],
+    ["persisted-storage-v0.10.golden", "persisted-reload-adopted.golden"],
+  ] as const) {
     test(`storage from ${fixture} reloads: inspect, inherit and project`, async () => {
-      const storage = await expectReloadGolden(fixture);
+      const storage = await expectReloadGolden(fixture, golden);
       for (const [key, value] of storage) {
         if (key.startsWith("cairn:stream:")) {
           expect(Array.isArray((value as { events?: unknown }).events)).toBe(
@@ -154,11 +157,12 @@ function readFixture(fixture: string): Record<string, unknown> {
 }
 
 /**
- * Loads `fixture` into a fresh host, then pins inspect, child and parent projections.
- * Returns the host storage as it stands afterwards.
+ * Loads `fixture` into a fresh host, then pins inspect, child and parent projections in
+ * `golden`. Returns the host storage as it stands afterwards.
  */
 async function expectReloadGolden(
   fixture: string,
+  golden: string,
 ): Promise<Map<string, unknown>> {
   (Math.random as Mock<() => number>).mockReturnValue(0.25);
   const stored = readFixture(fixture);
@@ -190,6 +194,6 @@ async function expectReloadGolden(
     output: harness.host.storage.get(`cairn:cursor:${sid}`),
   });
   await harness.cleanup();
-  expectGolden("persisted-reload.golden", dump(harness.log));
+  expectGolden(golden, dump(harness.log));
   return harness.host.storage;
 }

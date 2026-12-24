@@ -10,6 +10,7 @@
       "syncedMessageCount": 3,
       "lastObservedMessageCount": 3,
       "nextTurnSeq": 2,
+      "converterVersion": 1,
       "pendingBoundaryAdvance": false
     }
   },
